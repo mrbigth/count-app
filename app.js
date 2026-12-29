@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  var VER = '0.3.2 (ทดสอบสแกน)', API_VER = 1, KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
+  var VER = '0.3.3 (ทดสอบสแกน)', API_VER = 1, KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
   var L = window.CountLogic, $ = function(id){ return document.getElementById(id); };
   var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', holdMsg: 0, worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0 };
 
@@ -160,12 +160,17 @@
     // กรอบเหลืองแวบหนึ่งก่อนถาม จะได้ไม่เหมือนกล้องดับไปเอง
     var mine = ++st.run;
     var old = scanned(box);
-    beep(old ? 'dup' : 'ask'); $('cam').className = old ? 'dup' : 'ask'; $('camMsg').textContent = old ? '⚠️ น่าจะเป็นกล่องที่สแกนแล้ว' : '🔍 เจอกล่องที่น่าจะใช่';
-    setTimeout(function(){ if(mine === st.run){ stopCam(); askBox(box, code); } }, 500);
+    beep(old ? 'dup' : 'ask'); $('cam').className = old ? 'dup' : 'ask'; $('camMsg').textContent = old ? '⚠️ สแกนซ้ำ ' + box.trackCn : '🔍 เจอกล่องที่น่าจะใช่';
+    setTimeout(function(){ if(mine === st.run){ stopCam(); if(old) dupBox(box, code); else askBox(box, code); } }, old ? 1000 : 500);
     return true;
   }
+  // สแกนแล้ว: บอกว่าซ้ำเลยไม่ต้องกดอะไร เหลือปุ่มเล็กไว้เผื่อเทียบผิดกล่อง
+  function dupBox(box, code){
+    result(box.trackCn, box, true);
+    $('result').insertAdjacentHTML('beforeend', '<button class="notThis" data-no="' + esc(code) + '">เลขไม่ตรงกับป้าย? สแกนต่อ</button>');
+  }
   function askBox(box, code){
-    $('result').innerHTML = (scanned(box) ? DUP_CARD : '') + '<div class="card dup"><b>น่าจะเป็นกล่องนี้ ใช่ไหม</b><div class="muted">บาร์โค้ดอ่านได้ไม่ครบ เทียบเลขกับบนป้ายก่อนกด</div>' + boxInfo(box)
+    $('result').innerHTML = '<div class="card dup"><b>น่าจะเป็นกล่องนี้ ใช่ไหม</b><div class="muted">บาร์โค้ดอ่านได้ไม่ครบ เทียบเลขกับบนป้ายก่อนกด</div>' + boxInfo(box)
       + '<button class="big pri" data-yes="' + esc(box.trackKey) + '">ใช่ กล่องนี้</button><button class="big" data-no="' + esc(code) + '">ไม่ใช่ สแกนต่อ</button></div>';
     window.scrollTo(0, 0);
   }

@@ -31,6 +31,7 @@ button:disabled{opacity:.5}
 #cam.sq #frame i,#cam.hit #frame i,#cam.dup #frame i,#cam.miss #frame i,#cam.ask #frame i{display:none}
 @keyframes sweep{from{top:4%}to{top:95%}}
 @keyframes pulse{50%{background:rgba(56,189,248,.28)}}
+.notThis{display:block;margin:0 auto 4px;border:0;background:none;color:#475569;text-decoration:underline}
 #btnType{display:block;margin:10px auto 0;scroll-margin-top:calc(env(safe-area-inset-top) + 76px)}
 #typeBox{margin-top:12px;min-height:calc(100dvh - 150px)}
 .typeHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}

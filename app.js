@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  var VER = '0.4.2', API_VER = 2, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
+  var VER = '0.4.3', API_VER = 2, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
   var L = window.CountLogic, $ = function(id){ return document.getElementById(id); };
   var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', holdMsg: 0, worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0,
     drafts: readDrafts(), dev: readDev(), saved: {}, box: null, edit: null, open: '', back: null, backTm: 0, sum: false, clash: null, view: null, imgBad: {}, sending: false, skipPop: 0 };
@@ -350,7 +350,7 @@
   }
   function openItems(box, note){
     if(!(box.items || []).length){ result(box.trackCn, box, null); status('⚠️ ไม่มีรายการสินค้าของกล่องนี้ให้เช็ก กรุณานับที่คอม', 'warn'); return; }
-    st.box = box; st.edit = null; st.sum = false; st.clash = null; st.back = null;
+    st.box = box; st.edit = null; st.open = ''; st.sum = false; st.clash = null; st.back = null;
     $('result').innerHTML = ''; $('note').value = draftOf(box).note;
     history.pushState({ v: 'items' }, '');
     status(note || '', 'warn'); show(); renderItems(); window.scrollTo(0, 0);
@@ -386,21 +386,25 @@
     if(!it.m) return '⚠️ รูปอาจไม่ตรงลาย' + (it.s ? ' (รูปของ: ' + it.s + ')' : '');
     return st.box.items.some(function(x){ return x.h !== it.h && x.u && L.imgFull(x.u) === f; }) ? '⚠️ รูปซ้ำกับรายการอื่น ดูชื่อลายด้วย' : '';
   }
-  function info(it){
+  function ordText(it){ return (st.box.multi ? 'ทั้งบิลสั่ง ' : 'สั่ง ') + '<b>' + it.q + '</b> ' + unit(it) + (it.p > 1 ? ' <span class="pack">ชุดละ ' + it.p + ' ชิ้น</span>' : ''); }
+  function info(it, big){
     var w = imgWarn(it), t = title(it);
     var no = L.yhlNo(it.sku), cc = L.cnCode(it.spec);
     return (no ? '<div class="yno">' + no + '</div><div class="sku">' + esc(it.sku) + '</div>' : '<div class="yno none">' + esc(it.sku || 'ไม่มี SKU') + '</div>')
       + '<div class="spec">' + (cc ? '<b class="cno" title="เลข SKU ร้านจีน">' + esc(cc) + '</b> ' + esc(L.cnName(it.spec)) : esc(t)) + '</div>'
       + (L.isCnMismatch(it.sku, it.spec) ? '<div class="iwarn"><b>⚠️ เลขร้านจีนไม่ตรงกับ SKU</b> ดูของก่อนเขียนเลข</div>' : '') + (sameYhl(it) > 1 ? '<div class="iwarn"><b>⚠️ ' + no + ' มี ' + sameYhl(it) + ' รายการในกล่องนี้</b> นับแยกกัน</div>' : '') + (it.name && it.name !== t ? '<div class="muted">' + esc(it.name) + '</div>' : '')
-      + '<div class="ord">' + (st.box.multi ? 'ทั้งบิลสั่ง ' : 'สั่ง ') + '<b>' + it.q + '</b> ' + unit(it) + (it.p > 1 ? ' <span class="pack">ชุดละ ' + it.p + ' ชิ้น</span>' : '') + '</div>'
+      + (big ? '' : '<div class="ord">' + ordText(it) + '</div>')
       + (it.n ? '<span class="pill warn">ต้องสร้าง SKU ที่คอม</span>' : '') + (it.c ? '<span class="pill cust">ของลูกค้า</span>' : '') + (w ? '<div class="iwarn">' + esc(w) + '</div>' : '');
   }
   function stepper(k, label, v){ return '<div class="step"><span>' + label + '</span><button data-step="' + k + ',-1" aria-label="ลด">−</button><input type="number" inputmode="numeric" min="0" data-num="' + k + '" value="' + v + '" aria-label="' + label + '"><button data-step="' + k + ',1" aria-label="เพิ่ม">+</button></div>'; }
   function editText(it){ var c = L.toCount(L.clampRow(st.edit.row, it.q), it.q); return st.box.multi ? 'เจอในกล่องนี้ ' + (c.g + c.i) + ' ' + unit(it) : 'รับของดี ' + c.g + ' จาก ' + it.q + ' ' + unit(it); }
+  function oddName(t){ return { short: 'ขาด', dmg: 'เสีย', over: 'เกิน' }[t]; }
+  function editSteps(it, e){
+    return (st.box.multi ? stepper('n', 'ของดี', e.row.n) + stepper('d', 'เสีย', e.row.d) : stepper('n', oddName(e.row.t), e.row.n)) + '<div class="muted editTxt">' + editText(it) + '</div>';
+  }
   function actions(it){
     var multi = Boolean(st.box.multi), e = st.edit && st.edit.h === it.h ? st.edit : null, r = L.rowOf(draftOf(st.box).rows, it);
-    if(e) return (multi ? stepper('n', 'ของดี', e.row.n) + stepper('d', 'เสีย', e.row.d) : stepper('n', { short: 'ขาด', dmg: 'เสีย', over: 'เกิน' }[e.row.t], e.row.n))
-      + '<div class="muted" id="editTxt">' + editText(it) + '</div>'
+    if(e) return editSteps(it, e)
       + '<div class="acts two"><button data-act="cancel">ยกเลิก</button><button class="pri" data-act="save">ตกลง</button></div>';
     return (multi
       ? '<div class="acts m"><button class="okb" data-act="ok">✓ มาครบ ' + it.q + '</button><button data-act="found">ใส่จำนวน</button><button data-act="none">ไม่มี</button></div>'
@@ -440,7 +444,7 @@
     var d = draftOf(st.box), prev = d.rows[it.h];
     if(row) d.rows[it.h] = L.clampRow(row, it.q); else delete d.rows[it.h];
     st.back = { h: it.h, prev: prev, text: text + ' ' + label(it) };
-    clearTimeout(st.backTm); st.backTm = setTimeout(function(){ st.back = null; if(st.box) renderBar(); }, 6000);
+    clearTimeout(st.backTm); st.backTm = setTimeout(function(){ st.back = null; if(st.box) renderBar(); var u = $('viewer').querySelector('.undo'); if(u) u.remove(); }, 6000);
     st.edit = null; st.open = ''; touch(); renderItems();
   }
   function act(it, a){
@@ -448,36 +452,62 @@
     else if(a === 'none') setRow(it, { t: 'found', n: 0, d: 0 }, 'ไม่มีในกล่องนี้');
     else if(a === 'clear') setRow(it, null, 'ยกเลิกเช็ก');
     else if(a === 'cancel'){ st.edit = null; st.open = ''; renderItems(); }
-    else if(a === 'save'){ var r = L.clampRow(st.edit.row, it.q), full = L.toCount(r, it.q); if(st.box.multi && full.g === it.q && !full.i) r = { t: 'ok' }; setRow(it, r, 'บันทึกแล้ว'); }
+    else if(a === 'save'){ var r = L.clampRow(st.edit.row, it.q), full = L.toCount(r, it.q); if(st.box.multi && full.g === it.q && !full.i) r = { t: 'ok' }; setRow(it, r, r.t === 'ok' ? '✓ ครบ' : (oddName(r.t) ? oddName(r.t) + ' ' + r.n : 'กล่องนี้ ' + r.n + (r.d ? ' เสีย ' + r.d : ''))); }
     else {
       var old = L.rowOf(draftOf(st.box).rows, it);
       st.edit = { h: it.h, row: old && old.t === a ? { t: a, n: old.n, d: old.d } : { t: a, n: 1, d: 0 } };
       renderItems();
     }
   }
-  function editNum(k, v, it){ st.edit.row[k] = v; st.edit.row = Object.assign(L.clampRow(st.edit.row, it.q)); $('editTxt').textContent = editText(it); }
+  function editNum(k, v, it){ st.edit.row[k] = v; st.edit.row = Object.assign(L.clampRow(st.edit.row, it.q)); document.querySelectorAll('.editTxt').forEach(function(x){ x.textContent = editText(it); }); }
+  function undoRow(){ var d = draftOf(st.box), b = st.back; if(b.prev) d.rows[b.h] = b.prev; else delete d.rows[b.h]; st.back = null; st.edit = null; st.open = ''; touch(); renderItems(); return b.h; }
 
   // ===== รูปเต็มจอ =====
   function openView(h){
+    if(st.edit){ st.edit = null; renderItems(); }
     var rows = draftOf(st.box).rows, un = st.box.items.filter(function(x){ return !L.rowOf(rows, x); }), dn = st.box.items.filter(function(x){ return L.rowOf(rows, x); });
     st.view = { keys: un.concat(dn).map(function(x){ return x.h; }), i: 0 }; st.view.i = st.view.keys.indexOf(h);
     history.pushState({ v: 'view' }, ''); renderView();
   }
-  function closeView(pop){ if(!st.view) return; st.view = null; $('viewer').className = 'hide'; $('viewer').innerHTML = ''; if(!pop){ st.skipPop++; history.back(); } }
-  function moveView(n){ var v = st.view, i = v.i + n; if(i >= 0 && i < v.keys.length){ v.i = i; renderView(); } }
+  function closeView(pop){ if(!st.view) return; st.view = null; st.edit = null; $('viewer').className = 'hide'; $('viewer').innerHTML = ''; if(!pop){ st.skipPop++; history.back(); } }
+  function moveView(n){ var v = st.view, i = v.i + n; if(!st.edit && i >= 0 && i < v.keys.length){ v.i = i; v.at = Date.now(); v.auto = false; renderView(); } }
   function renderView(){
     var v = st.view, it = item(v.keys[v.i]); if(!it){ closeView(); return; }
-    var r = L.rowOf(draftOf(st.box).rows, it);
+    var r = L.rowOf(draftOf(st.box).rows, it), odd = r && r.t !== 'ok', multi = Boolean(st.box.multi), e = st.edit;
     $('viewer').className = '';
-    $('viewer').innerHTML = '<div class="vtop"><b>' + (v.i + 1) + '/' + v.keys.length + '</b>' + (r ? '<span class="pill">' + (r.t === 'ok' ? '✅ ' : '⚠️ ') + esc(rowText(it, r)) + '</span>' : '<span></span>') + '<button data-v="close">✕ ปิด</button></div>'
-      + '<div class="vimg">' + imgHtml(it, true) + '</div><div class="vinf">' + info(it) + '</div>'
-      + '<div class="acts v"><button data-v="prev" aria-label="ก่อนหน้า"' + (v.i ? '' : ' disabled') + '>◀</button><button class="okb" data-v="ok">✓ ' + (st.box.multi ? 'มาครบ ' + it.q : 'ครบ') + '</button><button data-v="next" aria-label="ถัดไป"' + (v.i < v.keys.length - 1 ? '' : ' disabled') + '>▶</button></div>';
+    $('viewer').innerHTML = '<div class="vtop"><b>' + (v.i + 1) + '/' + v.keys.length + '</b>' + (r && !odd ? '<span class="pill">✅ ' + esc(rowText(it, r)) + '</span>' : '<span></span>') + '<button data-v="close">✕ ปิด</button></div>'
+      + '<div class="vimg">' + imgHtml(it, true) + (st.back && !e ? '<div class="undo"><span>' + esc(st.back.text) + '</span><button data-v="undo">ย้อนกลับ</button></div>' : '') + '</div><div class="vinf">' + info(it, true) + '</div>'
+      + '<div class="ord vord"><span>' + ordText(it) + '</span>' + (e ? '' : '<button class="odd' + (odd ? ' has' : '') + '" data-v="odd">' + (odd ? '⚠️ ' + esc(multi ? rowText(it, r) : oddName(r.t) + ' ' + r.n) + ' • แก้' : (multi ? 'มาไม่ครบ?' : 'ไม่ครบ?')) + '</button>') + '</div>'
+      + (e ? viewEdit(it, e, odd) : '<div class="acts v"><button data-v="prev" aria-label="ก่อนหน้า"' + (v.i ? '' : ' disabled') + '>◀</button>'
+        + (odd ? '<button class="pri" data-v="skip">ถัดไป ▶</button>' : '<button class="okb" data-v="ok">✓ ' + (multi ? 'มาครบ ' + it.q : 'ครบ') + '</button>')
+        + '<button data-v="next" aria-label="ถัดไป"' + (v.i < v.keys.length - 1 ? '' : ' disabled') + '>▶</button></div>');
   }
-  function viewOk(){
-    var v = st.view, it = item(v.keys[v.i]); act(it, 'ok');
-    var rows = draftOf(st.box).rows, next = -1;
+  // แถวล่างตอนใส่จำนวน: ซ่อน ◀ ▶ จนกว่าจะบันทึกหรือยกเลิก ; แถวที่บันทึกไม่ครบไว้แล้วมีปุ่มแก้เป็นครบ
+  function viewEdit(it, e, odd){
+    var kinds = st.box.multi ? '<button data-v="none">ไม่มีในกล่องนี้</button>' : ['short', 'dmg', 'over'].map(function(k){ return '<button data-v="' + k + '"' + (e.row.t === k ? ' class="sel" aria-pressed="true"' : '') + '>' + oddName(k) + '</button>'; }).join('');
+    return '<div class="acts kinds">' + kinds + (odd ? '<button class="full" data-v="ok">ครบแล้ว</button>' : '') + '</div>' + editSteps(it, e)
+      + '<div class="acts save"><button data-v="cancel">ยกเลิก</button><button class="pri" data-v="save">บันทึก แล้วไปต่อ ▶</button></div>';
+  }
+  // ไปรายการถัดไปที่ยังไม่เช็ก ; ครบหมดแล้ว = กลับหน้ารายการ
+  function viewNext(){
+    var v = st.view, rows = draftOf(st.box).rows, next = -1;
     for(var n = 1; n < v.keys.length; n++){ var j = (v.i + n) % v.keys.length; if(!L.rowOf(rows, item(v.keys[j]))){ next = j; break; } }
-    if(next < 0) closeView(); else { v.i = next; renderView(); }
+    st.tapAt = Date.now();
+    if(next < 0) closeView(); else { v.i = next; v.at = st.tapAt; v.auto = true; renderView(); }
+  }
+  // กันนิ้วกดเบิ้ลไปโดนรายการถัดไปหรือปุ่มเก็บกล่อง
+  function tapGuard(){ return Date.now() - (st.tapAt || 0) < 400; }
+  function viewAct(a){
+    var v = st.view, it = item(v.keys[v.i]);
+    if(a === 'close'){ closeView(); return; }
+    if(a === 'undo'){ if(!st.back) return; var k = v.keys.indexOf(undoRow()); if(k >= 0) v.i = k; v.at = Date.now(); v.auto = true; renderView(); return; }
+    if(Date.now() - (v.at || 0) < 400 && (v.auto || (a !== 'prev' && a !== 'next'))) return;
+    if(a === 'prev' || a === 'next') moveView(a === 'next' ? 1 : -1);
+    else if(a === 'skip') viewNext();
+    else if(a === 'ok' || a === 'none' || a === 'save'){ act(it, a); viewNext(); }
+    else if(a === 'cancel'){ st.edit = null; renderView(); }
+    else if(a === 'odd'){ var r = L.rowOf(draftOf(st.box).rows, it); st.edit = { h: it.h, row: r && r.t !== 'ok' ? { t: r.t, n: r.n, d: r.d } : { t: st.box.multi ? 'found' : 'short', n: 1, d: 0 } }; renderView(); }
+    else if(oddName(a) && st.edit){ st.edit.row = L.clampRow({ t: a, n: st.edit.row.n, d: 0 }, it.q); renderView(); }
   }
 
   // ===== เก็บกล่อง =====
@@ -598,31 +628,34 @@
   $('btnBack').onclick = function(){ leaveItems(); };
   $('pend').onclick = function(ev){ if(ev.target.closest('[data-flush]')) flush(); };
   $('note').oninput = function(){ draftOf(st.box).note = $('note').value.slice(0, 200); touch(); renderBar(); };
+  function stepBy(b, box, it){
+    var p = b.dataset.step.split(','); editNum(p[0], (Number(st.edit.row[p[0]]) || 0) + Number(p[1]), it);
+    box.querySelector('[data-num="' + p[0] + '"]').value = st.edit.row[p[0]];
+  }
   $('items').onclick = function(ev){
-    var b = ev.target.closest('button'); if(!b || st.sending) return;
+    var b = ev.target.closest('button'); if(!b || st.sending || tapGuard()) return;
     if(b.dataset.mini){ st.open = b.dataset.mini; st.edit = null; renderItems(); return; }
     if(b.dataset.view){ openView(b.dataset.view); return; }
     var card = b.closest('[data-h].item'), it = card && item(card.dataset.h); if(!it) return;
-    if(b.dataset.step){
-      var p = b.dataset.step.split(','); editNum(p[0], (Number(st.edit.row[p[0]]) || 0) + Number(p[1]), it);
-      card.querySelector('[data-num="' + p[0] + '"]').value = st.edit.row[p[0]]; return;
-    }
+    if(b.dataset.step){ stepBy(b, card, it); return; }
     if(b.dataset.act) act(it, b.dataset.act);
   };
-  $('items').addEventListener('input', function(ev){ var k = ev.target.dataset.num; if(k && st.edit) editNum(k, ev.target.value, item(st.edit.h)); });
-  $('items').addEventListener('change', function(ev){ var k = ev.target.dataset.num; if(k && st.edit) ev.target.value = st.edit.row[k]; });
+  ['items', 'viewer'].forEach(function(id){
+    $(id).addEventListener('input', function(ev){ var k = ev.target.dataset.num; if(k && st.edit) editNum(k, ev.target.value, item(st.edit.h)); });
+    $(id).addEventListener('change', function(ev){ var k = ev.target.dataset.num; if(k && st.edit) ev.target.value = st.edit.row[k]; });
+  });
   $('bar').onclick = function(ev){
-    var b = ev.target.closest('button'), a = b && b.dataset.bar; if(!a || st.sending) return;
+    var b = ev.target.closest('button'), a = b && b.dataset.bar; if(!a || st.sending || tapGuard()) return;
     var d = draftOf(st.box);
     if(a === 'keep') keep();
     else if(a === 'edit'){ st.sum = false; renderBar(); }
-    else if(a === 'undo'){ if(st.back.prev) d.rows[st.back.h] = st.back.prev; else delete d.rows[st.back.h]; st.back = null; st.edit = null; st.open = ''; touch(); renderItems(); }
+    else if(a === 'undo')undoRow();
     else if(a === 'theirs'){ takeSaved(st.box, d, st.clash); saveDrafts(); $('note').value = d.note; st.clash = null; st.sum = false; status('ใช้ยอดที่เครื่องอื่นเก็บไว้แล้ว', 'ok'); renderItems(); }
     else if(a === 'mine'){ d.base = st.clash.id; st.clash = null; st.sum = true; saveDrafts(); keep(); }
   };
   $('viewer').onclick = function(ev){
-    var b = ev.target.closest('button'), a = b && b.dataset.v; if(!a) return;
-    if(a === 'close') closeView(); else if(a === 'ok') viewOk(); else moveView(a === 'next' ? 1 : -1);
+    var b = ev.target.closest('button'); if(!b || !st.view) return;
+    if(b.dataset.step && st.edit) stepBy(b, $('viewer'), item(st.edit.h)); else if(b.dataset.v) viewAct(b.dataset.v);
   };
   var tx = 0, ty = 0;
   $('viewer').addEventListener('touchstart', function(ev){ tx = ev.touches.length === 1 ? ev.touches[0].clientX : NaN; ty = ev.touches[0].clientY; }, { passive: true });

@@ -1,8 +1,8 @@
 (function(){
   'use strict';
-  var VER = '0.3 (ทดสอบสแกน)', API_VER = 1, KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
+  var VER = '0.3.1 (ทดสอบสแกน)', API_VER = 1, KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
   var L = window.CountLogic, $ = function(id){ return document.getElementById(id); };
-  var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0 };
+  var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', holdMsg: 0, worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0 };
 
   function readPair(){ try { var p = JSON.parse(localStorage.getItem(KEY) || 'null'); return p && L.parsePair('YHLCOUNT1|' + p.url + '|' + p.code); } catch(e){ return null; } }
   function readLog(){ try { return L.todayLog(JSON.parse(localStorage.getItem(LOG_KEY) || '[]'), Date.now()); } catch(e){ return []; } }
@@ -12,8 +12,11 @@
     var cam = Boolean(st.mode);
     $('vCam').classList.toggle('hide', !cam);
     $('vPair').classList.toggle('hide', cam || Boolean(st.pair));
-    $('vType').classList.toggle('hide', cam || !st.pair || !st.typing);
-    $('vHome').classList.toggle('hide', cam || !st.pair || st.typing);
+    $('vHome').classList.toggle('hide', cam || !st.pair);
+    $('typeBox').classList.toggle('hide', !st.typing);
+    $('log').classList.toggle('hide', st.typing);
+    $('btnType').textContent = '⌨️ พิมพ์เลขแทน ' + (st.typing ? '▴' : '▾');
+    $('btnType').setAttribute('aria-expanded', String(st.typing));
     $('btnReload').classList.toggle('hide', !st.pair);
     $('btnReload').disabled = st.loading;
     $('btnScan').disabled = !st.loadedAt || st.loading;
@@ -92,7 +95,7 @@
     initAudio();
     var run = ++st.run;
     st.mode = mode; status(''); $('cam').className = mode === 'pair' ? 'sq' : ''; $('camMsg').textContent = 'กำลังเปิดกล้อง…'; $('zoomRow').classList.add('hide'); $('btnTorch').classList.add('hide'); $('btnTorch').classList.remove('on');
-    $('btnCamType').classList.toggle('hide', mode === 'pair'); st.missed = ''; if(mode === 'scan') startWorker(); show();
+    $('btnCamType').classList.toggle('hide', mode === 'pair'); $('btnCamType').classList.remove('pri'); st.missed = ''; st.holdMsg = 0; if(mode === 'scan') startWorker(); show();
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ stopCam(); status('❌ เบราว์เซอร์นี้เปิดกล้องไม่ได้ ต้องเปิดผ่านลิงก์ https', 'err'); return; }
     navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } })
       .then(function(s){
@@ -101,7 +104,7 @@
         setupZoom(s.getVideoTracks()[0]);
         return $('video').play().then(prepareZx).then(function(){
           if(run !== st.run) return;
-          $('camMsg').textContent = mode === 'pair' ? 'ส่อง QR บนจอคอมให้อยู่ในกรอบ' : 'วางบาร์โค้ดให้อยู่ในกรอบ';
+          $('camMsg').textContent = mode === 'pair' ? 'ส่อง QR บนจอคอมให้อยู่ในกรอบ' : 'กำลังสแกน… วางบาร์โค้ดให้อยู่ในกรอบ';
           st.t0 = Date.now(); loop(run, mode);
         });
       }).catch(function(e){ if(run === st.run){ stopCam(); status('❌ ' + camError(e), 'err'); } });
@@ -154,11 +157,25 @@
   function suggest(code){
     if(!st.guess(code)) return false;
     var box = L.findBox(st.boxes, code); if(!box) return false;
-    beep('dup'); stopCam();
+    // กรอบเหลืองแวบหนึ่งก่อนถาม จะได้ไม่เหมือนกล้องดับไปเอง
+    var mine = ++st.run;
+    beep('dup'); $('cam').className = 'ask'; $('camMsg').textContent = '🔍 เจอกล่องที่น่าจะใช่';
+    setTimeout(function(){ if(mine === st.run){ stopCam(); askBox(box, code); } }, 500);
+    return true;
+  }
+  function askBox(box, code){
     $('result').innerHTML = '<div class="card dup"><b>น่าจะเป็นกล่องนี้ ใช่ไหม</b><div class="muted">บาร์โค้ดอ่านได้ไม่ครบ เทียบเลขกับบนป้ายก่อนกด</div>' + boxInfo(box)
       + '<button class="big pri" data-yes="' + esc(box.trackKey) + '">ใช่ กล่องนี้</button><button class="big" data-no="' + esc(code) + '">ไม่ใช่ สแกนต่อ</button></div>';
     window.scrollTo(0, 0);
-    return true;
+  }
+  // ขาว = กำลังสแกน, ฟ้า = กำลังเทียบกับรายการจริง ๆ (เครื่องที่เทียบไม่ได้จะไม่ขึ้นฟ้า)
+  function phase(waited){
+    if(Date.now() < st.holdMsg) return;
+    var matching = waited > 2500 && Boolean(st.worker), late = waited > 7000, c = matching ? 'match' : '';
+    var msg = late ? 'ยังไม่ติด ลองบาร์โค้ดอีกอันบนป้าย หรือพิมพ์เลขแทน' : (matching ? '🔍 กำลังเทียบกับรายการ ถือนิ่งไว้' : 'กำลังสแกน… วางบาร์โค้ดให้อยู่ในกรอบ');
+    if($('cam').className !== c) $('cam').className = c;
+    if($('camMsg').textContent !== msg) $('camMsg').textContent = msg;
+    $('btnCamType').classList.toggle('pri', late);
   }
   function loop(run, mode){
     var voter = L.createVoter(2, 4, 2500), frame = 0, known = function(k){ return Boolean(L.findBox(st.boxes, k)); };
@@ -171,7 +188,7 @@
         var waited = Date.now() - st.t0;
         if(waited > 2500 && st.worker && !st.busy){ st.busy = true; var px = new Uint8ClampedArray(img.data); st.worker.postMessage({ run: run, data: px, width: img.width, height: img.height }, [px.buffer]); }
         img = L.prepImage(img, L.SCAN_MODES[frame++ % L.SCAN_MODES.length]);
-        if(waited > 7000 && !st.missed) $('camMsg').textContent = 'ยังไม่ติด: ส่องบาร์โค้ดอีกอันบนป้าย หรือกด ⌨️ พิมพ์เลขแทน';
+        phase(waited);
       }
       ZXingWASM.readBarcodes(img, opt).then(function(rs){
         if(run !== st.run) return;
@@ -205,7 +222,7 @@
     if(v.type === 'miss'){
       st.missed = v.code; beep('miss'); addLog(v.code, null, 'สแกน');
       $('cam').className = 'miss'; $('camMsg').textContent = '❌ ' + v.code + ' ไม่อยู่ในรายการ ส่องบาร์โค้ดอื่นต่อได้เลย';
-      var mine = st.run; setTimeout(function(){ if(mine === st.run) $('cam').className = ''; }, 900);
+      st.holdMsg = Date.now() + 2500;
       return false;
     }
     var box = L.findBox(st.boxes, v.code), prev = addLog(v.code, box, 'สแกน'), kind = prev ? 'dup' : 'hit', run = st.run;
@@ -223,7 +240,7 @@
     var hit = st.log.filter(function(x){ return x.ok; }).length, miss = st.log.length - hit;
     $('log').innerHTML = (st.undo ? '<div class="undo"><span>ลบแล้ว ' + st.undo.length + ' เลข</span><button data-undo="1">เลิกทำ</button></div>' : '')
       + (st.log.length ? '<div class="logHead"><b>วันนี้เจอ ' + hit + ' กล่อง' + (miss ? ' • ไม่อยู่ในรายการ ' + miss : '') + '</b><button data-clear="1">' + (st.clearAsk ? 'ยืนยันล้าง?' : 'ล้างทั้งหมด') + '</button></div>' : '')
-      + st.log.map(function(x){ return '<div class="logRow"><span>' + (x.ok ? '✅ ' : '❌ ') + tail4(x.code) + (x.dup || x.n > 1 ? ' <span class="pill warn">ซ้ำ</span>' : '') + ' <span class="muted">' + esc(String(x.how).replace(/ [\d.]+ วิ$/, '')) + '</span></span><button data-del="' + esc(x.code) + '" aria-label="ลบ ' + esc(x.code) + '">✕</button></div>'; }).join('');
+      + st.log.map(function(x){ return '<div class="logRow"><span>' + (x.ok ? '✅ ' : '❌ ') + tail4(x.code) + ' <span class="muted">' + esc(String(x.how).replace(/ [\d.]+ วิ$/, '')) + '</span></span><button data-del="' + esc(x.code) + '" aria-label="ลบ ' + esc(x.code) + '">✕</button></div>'; }).join('');
   }
   function removeLog(rows){
     st.undo = rows; st.clearAsk = false;
@@ -251,19 +268,26 @@
   }
 
   // ===== พิมพ์เลขท้าย 4 ตัว =====
-  function openType(){ if(st.mode) stopCam(); $('result').innerHTML = ''; st.typing = true; $('tail').value = ''; setAbc(false); show(); renderType(); $('tail').focus(); }
+  function openType(){
+    if(st.mode) stopCam();
+    $('result').innerHTML = ''; st.typing = true; $('tail').value = ''; setAbc(false); show(); renderType(); $('tail').focus();
+    // แป้นพิมพ์บังครึ่งจอล่าง เลื่อนช่องขึ้นบนสุดให้เห็นผล
+    $('btnType').scrollIntoView({ block: 'start' });
+  }
   function closeType(){ st.typing = false; $('tail').blur(); show(); window.scrollTo(0, 0); }
   function setAbc(on){ st.abc = on; $('tail').setAttribute('inputmode', on ? 'text' : 'numeric'); $('btnAbc').textContent = on ? '123' : 'ABC'; }
   function renderType(){
     var q = L.normCode($('tail').value).slice(0, 4), hits = L.findByTail(st.boxes, q), cells = '';
     for(var i = 0; i < 4; i++) cells += '<span class="' + (i === Math.min(q.length, 3) ? 'on' : '') + '">' + esc(q[i] || '') + '</span>';
     $('cells').innerHTML = cells;
-    $('tailMsg').textContent = q.length < 4 ? (q.length ? 'อีก ' + (4 - q.length) + ' ตัว' : 'ดูเลขยาวใต้บาร์โค้ดบนป้ายจีน') : (!hits.length ? 'ไม่มีกล่องที่ลงท้าย ' + q + ' ตรวจเลขอีกครั้ง หรือกดโหลดใหม่' : (hits.length === 1 ? 'พบ 1 กล่อง เทียบเลขเต็มกับบนป้าย' : '⚠️ มี ' + hits.length + ' กล่องที่ลงท้ายเหมือนกัน ดูเลขเต็มบนป้าย'));
+    $('tailMsg').textContent = q.length < 4 ? (q.length ? 'อีก ' + (4 - q.length) + ' ตัว' : 'ดูเลขยาวใต้บาร์โค้ดบนป้ายจีน') : (!hits.length ? 'ไม่มีกล่องที่ลงท้าย ' + q + ' ตรวจเลขอีกครั้ง หรือกดโหลดใหม่' : (hits.length === 1 ? 'พบ 1 กล่อง เทียบเลขเต็มกับบนป้าย' : '⚠️ มี ' + hits.length + ' กล่องเลขท้ายซ้ำ ดูเลขเต็มบนป้าย'));
     $('tailList').innerHTML = hits.map(function(b){ return '<div class="card">' + boxInfo(b) + '<button class="big pri" data-pick="' + esc(b.trackKey) + '">ใช่ กล่องนี้</button></div>'; }).join('');
+    if(q.length === 4) $('btnType').scrollIntoView({ block: 'start' });
   }
 
   $('btnPair').onclick = function(){ startCam('pair'); };
   $('btnScan').onclick = function(){
+    if(st.typing) closeType();
     $('result').innerHTML = ''; st.rejected = {}; initAudio();
     if(Date.now() - st.loadedAt < STALE_MS){ startCam('scan'); return; }
     // รายการเก่าเกิน 30 นาที โหลดก่อน กันบอกผิดว่าไม่อยู่ในรายการ
@@ -274,9 +298,8 @@
     });
   };
   $('btnStop').onclick = function(){ var m = st.mode === 'scan' ? st.missed : ''; stopCam(); if(m) result(m, null); };
-  $('btnType').onclick = openType;
+  $('btnType').onclick = function(){ if(st.typing) closeType(); else openType(); };
   $('btnCamType').onclick = openType;
-  $('btnTypeBack').onclick = closeType;
   $('btnAbc').onclick = function(){ setAbc(!st.abc); $('tail').blur(); $('tail').focus(); };
   $('result').onclick = function(ev){
     var b = ev.target.closest('button'); if(!b) return;

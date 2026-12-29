@@ -24,7 +24,17 @@ button:disabled{opacity:.5}
 #cam.hit #frame{border-color:#22c55e;background:rgba(34,197,94,.45)}
 #cam.miss #frame{border-color:#ef4444;background:rgba(239,68,68,.35)}
 #cam.dup #frame{border-color:#f59e0b;background:rgba(245,158,11,.45)}
-#camMsg{position:absolute;left:10px;right:10px;bottom:10px;text-align:center;color:#fff;font-weight:600;overflow-wrap:anywhere}
+#cam.match #frame{border-color:#38bdf8;border-width:6px;animation:pulse 1.4s ease-in-out infinite}
+#cam.ask #frame{border-color:#facc15;background:rgba(250,204,21,.45)}
+#frame i{position:absolute;left:4%;right:4%;top:0;height:2px;background:#fff;opacity:.85;animation:sweep 1.8s ease-in-out infinite alternate}
+#cam.match #frame i{background:#38bdf8}
+#cam.sq #frame i,#cam.hit #frame i,#cam.dup #frame i,#cam.miss #frame i,#cam.ask #frame i{display:none}
+@keyframes sweep{from{top:4%}to{top:95%}}
+@keyframes pulse{50%{background:rgba(56,189,248,.28)}}
+#btnType{display:block;margin:10px auto 0;scroll-margin-top:calc(env(safe-area-inset-top) + 76px)}
+#typeBox{margin-top:12px;min-height:calc(100dvh - 150px)}
+.typeHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#camMsg{position:absolute;left:10px;right:10px;bottom:10px;text-align:center;color:#fff;font-weight:600;overflow-wrap:anywhere;background:rgba(15,23,42,.78);border-radius:10px;padding:6px 10px}
 .card{background:#fff;border:1px solid #cbd5e1;border-radius:14px;padding:14px;margin-bottom:10px}
 .card.hit{border:2px solid #16a34a;background:#f0fdf4}.card.miss{border:2px solid #dc2626;background:#fef2f2}.card.dup{border:2px solid #f59e0b;background:#fffbeb}
 .code{font-size:20px;font-weight:800;overflow-wrap:anywhere}
@@ -38,7 +48,7 @@ button:disabled{opacity:.5}
 #tail{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:18px}
 #tailMsg{text-align:center;font-weight:600;color:#475569}
 .tail{color:#1d4ed8;font-weight:800}
-.row button.on{background:#facc15;color:#0f172a}
+#btnTorch.on{background:#facc15;color:#0f172a}
 #log{margin-top:20px;font-size:14px}
 .logHead,.logRow,.undo{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0}
 .logRow{border-top:1px solid #e2e8f0}

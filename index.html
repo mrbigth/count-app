@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=4">
 </head>
 <body>
 <header><b>📦 นับของ</b><span id="age"></span><button id="btnReload" class="hide" aria-label="โหลดรายการกล่องใหม่">🔄 โหลดใหม่</button></header>
@@ -23,7 +23,7 @@
     <button id="btnPair" class="big pri">📷 จับคู่กับคอม</button>
   </section>
   <section id="vCam" class="hide">
-    <div id="cam"><video id="video" playsinline muted autoplay></video><div id="frame"></div><div id="camMsg"></div></div>
+    <div id="cam"><video id="video" playsinline muted autoplay></video><div id="frame"><i></i></div><div id="camMsg"></div></div>
     <div id="zoomRow" class="row hide"><button data-zoom="1">1x</button><button data-zoom="2">2x</button><button data-zoom="3">3x</button></div>
     <div class="row"><button id="btnTorch" class="hide">🔦 ไฟฉาย</button><button id="btnCamType">⌨️ พิมพ์เลขแทน</button></div>
     <button id="btnStop" class="big">ปิดกล้อง</button>
@@ -31,20 +31,19 @@
   <section id="vHome" class="hide">
     <div id="result"></div>
     <button id="btnScan" class="big pri">📷 สแกนกล่อง</button>
-    <button id="btnType" class="big">⌨️ พิมพ์เลขแทน</button>
+    <button id="btnType" aria-controls="typeBox" aria-expanded="false">⌨️ พิมพ์เลขแทน ▾</button>
+    <div id="typeBox" class="hide">
+      <div class="typeHead"><b>เลขพัสดุ 4 ตัวท้าย</b><button id="btnAbc" aria-label="สลับแป้นตัวเลขกับตัวอักษร">ABC</button></div>
+      <label id="tailBox"><span id="cells" aria-hidden="true"></span><input id="tail" aria-label="เลขพัสดุ 4 ตัวท้าย" inputmode="numeric" maxlength="4" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+      <p id="tailMsg" role="status" aria-live="polite"></p>
+      <div id="tailList"></div>
+    </div>
     <div id="log"></div>
-  </section>
-  <section id="vType" class="hide">
-    <h1>เลขพัสดุ 4 ตัวท้าย</h1>
-    <label id="tailBox"><span id="cells" aria-hidden="true"></span><input id="tail" aria-label="เลขพัสดุ 4 ตัวท้าย" inputmode="numeric" maxlength="4" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"></label>
-    <div class="row"><button id="btnAbc" aria-label="สลับแป้นตัวเลขกับตัวอักษร">ABC</button><button id="btnTypeBack">ย้อนกลับ</button></div>
-    <p id="tailMsg" role="status" aria-live="polite"></p>
-    <div id="tailList"></div>
   </section>
 </main>
 <footer><span id="ver"></span><button id="btnUnpair" class="hide">เลิกจับคู่เครื่องนี้</button></footer>
 <script src="logic.js?v=3"></script>
 <script src="zxing-reader.js?v=3.1.9"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

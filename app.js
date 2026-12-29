@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  var VER = '0.4.1', API_VER = 2, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
+  var VER = '0.4.2', API_VER = 2, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
   var L = window.CountLogic, $ = function(id){ return document.getElementById(id); };
   var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', holdMsg: 0, worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0,
     drafts: readDrafts(), dev: readDev(), saved: {}, box: null, edit: null, open: '', back: null, backTm: 0, sum: false, clash: null, view: null, imgBad: {}, sending: false, skipPop: 0 };
@@ -367,7 +367,10 @@
   function unit(it){ return it.p > 1 ? 'ชุด' : 'ชิ้น'; }
   function title(it){ return it.spec && !/^\d{9,}$/.test(it.spec) ? it.spec : (it.name || it.sku || '-'); }
   // ชื่อสั้นในแถบล่างและสรุป: เลข YHL นำหน้าเสมอ
-  function label(it){ return (L.yhlNo(it.sku) || it.sku || 'ไม่มี SKU') + ' ' + title(it); }
+  function label(it){ return (L.yhlNo(it.sku) || it.sku || 'ไม่มี SKU') + ' ' + cnText(it); }
+  // เลขร้านจีนนำหน้า ขึ้นครั้งเดียว
+  function cnText(it){ var c = L.cnCode(it.spec); return c ? (c + ' ' + L.cnName(it.spec)).trim() : title(it); }
+  function sameYhl(it){ var n = L.yhlNo(it.sku); return n ? st.box.items.filter(function(x){ return L.yhlNo(x.sku) === n; }).length : 0; }
   function rowText(it, r){
     var c = L.toCount(r, it.q), u = unit(it);
     if(st.box.multi) return 'กล่องนี้ ' + c.g + (c.i ? ' • เสีย ' + c.i : '');
@@ -387,7 +390,8 @@
     var w = imgWarn(it), t = title(it);
     var no = L.yhlNo(it.sku), cc = L.cnCode(it.spec);
     return (no ? '<div class="yno">' + no + '</div><div class="sku">' + esc(it.sku) + '</div>' : '<div class="yno none">' + esc(it.sku || 'ไม่มี SKU') + '</div>')
-      + (cc ? '<div class="cno"><small>ร้านจีน</small> ' + esc(cc) + '</div>' : '') + '<div class="spec">' + esc(t) + '</div>' + (it.name && it.name !== t ? '<div class="muted">' + esc(it.name) + '</div>' : '')
+      + '<div class="spec">' + (cc ? '<b class="cno" title="เลข SKU ร้านจีน">' + esc(cc) + '</b> ' + esc(L.cnName(it.spec)) : esc(t)) + '</div>'
+      + (L.isCnMismatch(it.sku, it.spec) ? '<div class="iwarn"><b>⚠️ เลขร้านจีนไม่ตรงกับ SKU</b> ดูของก่อนเขียนเลข</div>' : '') + (sameYhl(it) > 1 ? '<div class="iwarn"><b>⚠️ ' + no + ' มี ' + sameYhl(it) + ' รายการในกล่องนี้</b> นับแยกกัน</div>' : '') + (it.name && it.name !== t ? '<div class="muted">' + esc(it.name) + '</div>' : '')
       + '<div class="ord">' + (st.box.multi ? 'ทั้งบิลสั่ง ' : 'สั่ง ') + '<b>' + it.q + '</b> ' + unit(it) + (it.p > 1 ? ' <span class="pack">ชุดละ ' + it.p + ' ชิ้น</span>' : '') + '</div>'
       + (it.n ? '<span class="pill warn">ต้องสร้าง SKU ที่คอม</span>' : '') + (it.c ? '<span class="pill cust">ของลูกค้า</span>' : '') + (w ? '<div class="iwarn">' + esc(w) + '</div>' : '');
   }
@@ -404,7 +408,7 @@
       + (r ? '<button class="unchk" data-act="clear">ยกเลิกเช็ก (ตอนนี้ ' + esc(rowText(it, r)) + ')</button>' : '');
   }
   function itemCard(it){ return '<div class="item" data-h="' + it.h + '"><div class="top"><button class="pic" data-view="' + it.h + '" aria-label="ดูรูปใหญ่">' + imgHtml(it) + '</button><div class="inf">' + info(it) + '</div></div>' + actions(it) + '</div>'; }
-  function miniRow(it, r){ return '<button class="mini' + (r.t === 'ok' ? '' : ' odd') + '" data-mini="' + it.h + '"><span class="mpic">' + imgHtml(it) + '</span><span class="mtx"><b>' + (r.t === 'ok' ? '✅ ' : '⚠️ ') + esc(L.yhlNo(it.sku) || it.sku || 'ไม่มี SKU') + '</b><span class="muted">' + esc((L.cnCode(it.spec) ? L.cnCode(it.spec) + ' • ' : '') + title(it)) + '</span></span><span class="mq">' + esc(rowText(it, r)) + '</span></button>'; }
+  function miniRow(it, r){ return '<button class="mini' + (r.t === 'ok' ? '' : ' odd') + '" data-mini="' + it.h + '"><span class="mpic">' + imgHtml(it) + '</span><span class="mtx"><b>' + (r.t === 'ok' ? '✅ ' : '⚠️ ') + esc(L.yhlNo(it.sku) || it.sku || 'ไม่มี SKU') + '</b><span class="muted">' + esc(cnText(it)) + '</span></span><span class="mq">' + esc(rowText(it, r)) + '</span></button>'; }
   function renderItems(){
     var box = st.box; if(!box) return;
     var d = draftOf(box), items = box.items, pg = L.progress(items, d.rows), size = {}, told = {}, left = '', done = '';

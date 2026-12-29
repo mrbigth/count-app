@@ -211,6 +211,24 @@
     while((m = re.exec(s)) !== null){ if(!/\d(?:CM|MM|ML|G|KG)$/.test(m[3])) out = (m[2] && m[2].length <= 2 ? m[2] + '-' : '') + m[3]; }
     return out;
   }
+  // ตัวเลือกที่ตัดเลขท้ายออก (เลขโชว์แยกไว้ข้างหน้าแล้ว) ; มีข้อความต่อท้ายเลข = คงไว้เต็ม
+  function cnName(spec){
+    var s = String(spec || '').trim(), c = cnCode(s), cut = s.normalize('NFKC');
+    if(!c || cut.slice(-c.length).toUpperCase() !== c) return s;
+    return cut.slice(0, -c.length).replace(/[-\s]+$/, '');
+  }
+  // เลขร้านจีนขัดกับเลขใน SKU เรา (กติกาเดียวกับ isCodeMismatch ใน order_hud_shared.js) ; อ่านเลขไม่ได้ = ไม่ถือว่าขัด
+  function isCnMismatch(sku, spec){
+    var a = /^STK[A-Z]{2}([A-Z]*\d[A-Z0-9+]*)$/.exec(String(sku || '').trim().toUpperCase().replace(/^NEW-/, '').split('-')[0]), c = cnCode(spec);
+    if(!a || !c) return false;
+    var nums = function(v){ return (v.match(/\d+/g) || []).map(function(n){ return String(Number(n)); }).join('+'); };
+    var body = c.replace(/^[A-Z]*-/, ''), shelf = /^[LPQRT](?=\d)/.exec(a[1]);
+    if(nums(body) !== nums(a[1])) return true;
+    if((/^[A-Z]+/.exec(body) || [''])[0].split('').some(function(x){ return a[1].indexOf(x) < 0; })) return true;
+    if(!shelf) return false;
+    var hint = /(?:^|[^A-Z0-9])([A-Z])(?=[\u4e00-\u9fff])/.exec(String(spec).normalize('NFKC').replace(/&gt;/gi, '>').replace(/(?:>|;|尺寸).*$/, '').replace(/[A-Za-z]*[a-z][A-Za-z]*(?=-\d)/g, ' ').toUpperCase());
+    return (c.replace(/[^A-Z]/g, '') || (hint ? hint[1] : '')).indexOf(shelf[0]) < 0;
+  }
   // ลิงก์รูปย่อ → รูปเต็ม (กติกาเดียวกับ imgFull_ ที่หน้าคอม)
   function imgFull(u){
     return String(u || '').split('?')[0].replace(/(\.(?:jpe?g|png|gif|webp))_[^\/]*$/i, '$1').replace(/\.(?:\d+x\d+|search|summ)\.(jpe?g|png|webp)$/i, '.$1');
@@ -224,5 +242,5 @@
     return h < 24 ? h + ' ชั่วโมงที่แล้ว' : Math.floor(h / 24) + ' วันที่แล้ว';
   }
 
-  root.CountLogic = { normCode: normCode, parsePair: parsePair, findBox: findBox, findByTail: findByTail, createVoter: createVoter, SCAN_MODES: SCAN_MODES, prepImage: prepImage, toGray: toGray, bestLines: bestLines, isCleanCode: isCleanCode, findNear: findNear, createGuess: createGuess, restoreLog: restoreLog, todayLog: todayLog, addScan: addScan, findScan: findScan, ageText: ageText, toCount: toCount, fromCount: fromCount, clampRow: clampRow, rowOf: rowOf, progress: progress, toSaveRows: toSaveRows, fromSaveRows: fromSaveRows, imgFull: imgFull, yhlNo: yhlNo, cnCode: cnCode };
+  root.CountLogic = { normCode: normCode, parsePair: parsePair, findBox: findBox, findByTail: findByTail, createVoter: createVoter, SCAN_MODES: SCAN_MODES, prepImage: prepImage, toGray: toGray, bestLines: bestLines, isCleanCode: isCleanCode, findNear: findNear, createGuess: createGuess, restoreLog: restoreLog, todayLog: todayLog, addScan: addScan, findScan: findScan, ageText: ageText, toCount: toCount, fromCount: fromCount, clampRow: clampRow, rowOf: rowOf, progress: progress, toSaveRows: toSaveRows, fromSaveRows: fromSaveRows, imgFull: imgFull, yhlNo: yhlNo, cnCode: cnCode, cnName: cnName, isCnMismatch: isCnMismatch };
 })(typeof window !== 'undefined' ? window : globalThis);

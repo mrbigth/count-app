@@ -161,6 +161,52 @@
     return log.concat(removed.filter(function(x){ return !have[normCode(x.code)]; })).sort(function(a, b){ return b.at - a.at; });
   }
 
+  // ===== ยอดนับ 1 แถว =====
+  // t: ok ครบ, short ขาด n, dmg เสีย n, over เกิน n, found เจอ n + เสีย d (บิลหลายกล่อง) ; o = จำนวนสั่งตอนที่นับ
+  function toCount(row, q){
+    var n = Number(row.n) || 0, d = Number(row.d) || 0;
+    if(row.t === 'short') return { g: q - n, i: n, d: 0 };
+    if(row.t === 'dmg') return { g: q - n, i: n, d: 1 };
+    if(row.t === 'over') return { g: q + n, i: 0, d: 0 };
+    if(row.t === 'found') return { g: n, i: d, d: d > 0 ? 1 : 0 };
+    return { g: q, i: 0, d: 0 };
+  }
+  function fromCount(g, i, d, q, multi){
+    if(g === q && !i) return { t: 'ok', n: 0, d: 0, o: q };
+    if(multi) return { t: 'found', n: g, d: d ? i : 0, o: q };
+    if(g > q) return { t: 'over', n: g - q, d: 0, o: q };
+    return { t: d ? 'dmg' : 'short', n: d ? i : q - g, d: 0, o: q };
+  }
+  // ช่วงจำนวนที่ใส่ได้ กันยอดติดลบหรือว่าง
+  function clampRow(row, q){
+    var lim = function(v, lo, hi){ v = Math.floor(Number(v) || 0); return Math.min(hi, Math.max(lo, v)); };
+    var r = { t: row.t, n: 0, d: 0, o: q };
+    if(row.t === 'short' || row.t === 'dmg') r.n = lim(row.n, 1, q);
+    if(row.t === 'over') r.n = lim(row.n, 1, 9999);
+    if(row.t === 'found'){ r.n = lim(row.n, 0, 9999); r.d = lim(row.d, 0, 9999); }
+    return r;
+  }
+  // จำนวนสั่งเปลี่ยนไปจากตอนนับ = ต้องเช็กแถวนั้นใหม่
+  function rowOf(rows, item){ var r = (rows || {})[item.h]; return r && r.o === item.q ? r : null; }
+  function progress(items, rows){
+    var done = 0, odd = [];
+    items.forEach(function(it){ var r = rowOf(rows, it); if(!r) return; done++; if(r.t !== 'ok') odd.push(it); });
+    return { done: done, total: items.length, left: items.length - done, odd: odd };
+  }
+  function toSaveRows(items, rows){
+    return items.map(function(it){ var c = toCount(rowOf(rows, it), it.q); return [it.h, it.q, c.g, c.i, c.d]; });
+  }
+  function fromSaveRows(items, list, multi){
+    var by = {}, out = {};
+    (list || []).forEach(function(r){ by[r[0]] = r; });
+    items.forEach(function(it){ var r = by[it.h]; if(r && r[1] === it.q) out[it.h] = fromCount(r[2], r[3], r[4], it.q, multi); });
+    return out;
+  }
+  // ลิงก์รูปย่อ → รูปเต็ม (กติกาเดียวกับ imgFull_ ที่หน้าคอม)
+  function imgFull(u){
+    return String(u || '').split('?')[0].replace(/(\.(?:jpe?g|png|gif|webp))_[^\/]*$/i, '$1').replace(/\.(?:\d+x\d+|search|summ)\.(jpe?g|png|webp)$/i, '.$1');
+  }
+
   function ageText(ms){
     var m = Math.floor(ms / 60000);
     if(m < 1) return 'เมื่อสักครู่';
@@ -169,5 +215,5 @@
     return h < 24 ? h + ' ชั่วโมงที่แล้ว' : Math.floor(h / 24) + ' วันที่แล้ว';
   }
 
-  root.CountLogic = { normCode: normCode, parsePair: parsePair, findBox: findBox, findByTail: findByTail, createVoter: createVoter, SCAN_MODES: SCAN_MODES, prepImage: prepImage, toGray: toGray, bestLines: bestLines, isCleanCode: isCleanCode, findNear: findNear, createGuess: createGuess, restoreLog: restoreLog, todayLog: todayLog, addScan: addScan, findScan: findScan, ageText: ageText };
+  root.CountLogic = { normCode: normCode, parsePair: parsePair, findBox: findBox, findByTail: findByTail, createVoter: createVoter, SCAN_MODES: SCAN_MODES, prepImage: prepImage, toGray: toGray, bestLines: bestLines, isCleanCode: isCleanCode, findNear: findNear, createGuess: createGuess, restoreLog: restoreLog, todayLog: todayLog, addScan: addScan, findScan: findScan, ageText: ageText, toCount: toCount, fromCount: fromCount, clampRow: clampRow, rowOf: rowOf, progress: progress, toSaveRows: toSaveRows, fromSaveRows: fromSaveRows, imgFull: imgFull };
 })(typeof window !== 'undefined' ? window : globalThis);

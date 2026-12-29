@@ -1,8 +1,9 @@
 (function(){
   'use strict';
-  var VER = '0.3.3 (ทดสอบสแกน)', API_VER = 1, KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
+  var VER = '0.4', API_VER = 2, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
   var L = window.CountLogic, $ = function(id){ return document.getElementById(id); };
-  var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', holdMsg: 0, worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0 };
+  var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', holdMsg: 0, worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0,
+    drafts: readDrafts(), dev: readDev(), saved: {}, box: null, edit: null, open: '', back: null, backTm: 0, sum: false, clash: null, view: null, imgBad: {}, sending: false, skipPop: 0 };
 
   function readPair(){ try { var p = JSON.parse(localStorage.getItem(KEY) || 'null'); return p && L.parsePair('YHLCOUNT1|' + p.url + '|' + p.code); } catch(e){ return null; } }
   function readLog(){ try { return L.todayLog(JSON.parse(localStorage.getItem(LOG_KEY) || '[]'), Date.now()); } catch(e){ return []; } }
@@ -12,33 +13,35 @@
     var cam = Boolean(st.mode);
     $('vCam').classList.toggle('hide', !cam);
     $('vPair').classList.toggle('hide', cam || Boolean(st.pair));
-    $('vHome').classList.toggle('hide', cam || !st.pair);
+    $('vHome').classList.toggle('hide', cam || !st.pair || Boolean(st.box));
+    $('vItems').classList.toggle('hide', !st.box);
+    $('bar').classList.toggle('hide', !st.box);
     $('typeBox').classList.toggle('hide', !st.typing);
     $('log').classList.toggle('hide', st.typing);
     $('btnType').textContent = '⌨️ พิมพ์เลขแทน ' + (st.typing ? '▴' : '▾');
     $('btnType').setAttribute('aria-expanded', String(st.typing));
-    $('btnReload').classList.toggle('hide', !st.pair);
+    $('btnReload').classList.toggle('hide', !st.pair || Boolean(st.box));
     $('btnReload').disabled = st.loading;
     $('btnScan').disabled = !st.loadedAt || st.loading;
     $('btnType').disabled = !st.loadedAt;
     $('btnScan').textContent = st.loading ? 'กำลังโหลดรายการกล่อง…' : (st.loadedAt ? '📷 สแกนกล่อง' : 'ยังไม่มีรายการกล่อง');
-    $('btnUnpair').classList.toggle('hide', !st.pair || cam);
-    $('btnUnpair').textContent = st.unpairAsk ? 'กดอีกครั้งเพื่อยืนยัน' : 'เลิกจับคู่เครื่องนี้';
+    $('btnUnpair').classList.toggle('hide', !st.pair || cam || Boolean(st.box));
+    $('btnUnpair').textContent = st.unpairAsk ? (pendings().length ? 'ยอดที่ยังไม่ส่งจะหาย กดยืนยัน' : 'กดอีกครั้งเพื่อยืนยัน') : 'เลิกจับคู่เครื่องนี้';
     $('age').textContent = st.loadedAt ? st.boxes.length + ' กล่อง • โหลด' + L.ageText(Date.now() - st.loadedAt) : '';
   }
 
   // ===== คุยกับ Apps Script =====
-  function call(action){
+  function call(action, extra){
     var ctl = new AbortController(), tm = setTimeout(function(){ ctl.abort(); }, 60000);
     return fetch(st.pair.url, { method: 'POST', redirect: 'follow', credentials: 'omit', signal: ctl.signal,
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, code: st.pair.code }) })
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({}, extra || {}, { action: action, code: st.pair.code })) })
       .then(function(r){ return r.json(); })
       .then(function(j){
         if(j && j.ok) return j;
         // Apps Script รุ่นเก่ายังไม่รู้จักแอปนี้ จะตอบเรื่อง PIN
         if(j && j.error === 'INVALID_PIN') throw new Error('Apps Script ยังเป็นเวอร์ชันเก่า กรุณา Deploy เวอร์ชันใหม่ที่คอม');
-        throw new Error((j && (j.message || j.error)) || 'ไม่ได้รับข้อมูล');
-      }, function(e){ throw new Error(e && e.name === 'AbortError' ? 'รอนานเกิน 60 วินาที กดโหลดใหม่' : 'ต่ออินเทอร์เน็ตหรือ Apps Script ไม่ได้ กดโหลดใหม่'); })
+        var err = new Error((j && (j.message || j.error)) || 'ไม่ได้รับข้อมูล'); err.code = j && j.error; err.data = j; throw err;
+      }, function(e){ throw new Error(e && e.name === 'AbortError' ? 'รอนานเกิน 60 วินาที ลองใหม่อีกครั้ง' : 'ต่ออินเทอร์เน็ตหรือ Apps Script ไม่ได้ ลองใหม่อีกครั้ง'); })
       .finally(function(){ clearTimeout(tm); });
   }
   function load(){
@@ -48,8 +51,13 @@
     var tick = setInterval(function(){ status('กำลังโหลดรายการกล่อง… ' + Math.round((Date.now() - t) / 1000) + ' วิ'); }, 1000);
     return call('count_m_boxes').then(function(r){
       if(pair !== st.pair) return false;
-      st.boxes = r.boxes || []; st.loadedAt = Date.now();
-      status(r.apiVer !== API_VER ? '⚠️ แอปกับ Apps Script คนละเวอร์ชัน ปิดแล้วเปิดแอปใหม่' : '✅ โหลดแล้ว ' + st.boxes.length + ' กล่อง (' + ((Date.now() - t) / 1000).toFixed(1) + ' วิ)', r.apiVer !== API_VER ? 'warn' : 'ok');
+      st.boxes = r.boxes || []; st.loadedAt = Date.now(); st.saved = r.saved || {}; st.imgBad = {};
+      // เก็บแล้วแต่เครื่องอื่นแก้ทีหลัง ใช้ยอดล่าสุดของเซิร์ฟเวอร์
+      Object.keys(st.drafts).forEach(function(k){ var d = st.drafts[k], s = st.saved[k]; if(d.sent && s && s.id !== d.base) delete st.drafts[k]; });
+      saveDrafts(); renderLog();
+      if(st.box){ var nb = L.findBox(st.boxes, st.box.trackKey); if(nb && (nb.items || []).length && !st.sending && !st.edit){ st.box = nb; renderItems(); } }
+      status(r.apiVer !== API_VER ? (r.apiVer < API_VER ? '⚠️ สแกนได้ แต่ยังนับของไม่ได้ ต้อง Deploy Apps Script เวอร์ชันใหม่ที่คอม' : '⚠️ มีแอปเวอร์ชันใหม่ ปิดแล้วเปิดแอปใหม่') : '✅ โหลดแล้ว ' + st.boxes.length + ' กล่อง (' + ((Date.now() - t) / 1000).toFixed(1) + ' วิ)' + (r.imgErr ? ' • รูปโหลดไม่ได้' : ''), r.apiVer !== API_VER || r.imgErr ? 'warn' : 'ok');
+      setTimeout(flush, 0);
       return true;
     }).catch(function(e){ if(pair === st.pair) status('❌ ' + e.message, 'err'); return false; })
       .finally(function(){ clearInterval(tick); st.loading = false; show(); });
@@ -167,7 +175,7 @@
   // สแกนแล้ว: บอกว่าซ้ำเลยไม่ต้องกดอะไร เหลือปุ่มเล็กไว้เผื่อเทียบผิดกล่อง
   function dupBox(box, code){
     result(box.trackCn, box, true);
-    $('result').insertAdjacentHTML('beforeend', '<button class="notThis" data-no="' + esc(code) + '">เลขไม่ตรงกับป้าย? สแกนต่อ</button>');
+    $('result').insertAdjacentHTML('beforeend', openBtn(box) + '<button class="notThis" data-no="' + esc(code) + '">เลขไม่ตรงกับป้าย? สแกนต่อ</button>');
   }
   function askBox(box, code){
     $('result').innerHTML = '<div class="card dup"><b>น่าจะเป็นกล่องนี้ ใช่ไหม</b><div class="muted">บาร์โค้ดอ่านได้ไม่ครบ เทียบเลขกับบนป้ายก่อนกด</div>' + boxInfo(box)
@@ -234,7 +242,7 @@
     var box = L.findBox(st.boxes, v.code), prev = addLog(v.code, box, 'สแกน'), kind = prev ? 'dup' : 'hit', run = st.run;
     $('cam').className = kind; $('camMsg').textContent = (prev ? '⚠️ สแกนซ้ำ ' : '✅ ') + v.code;
     beep(kind);
-    setTimeout(function(){ if(run !== st.run) return; stopCam(); result(v.code, box, prev); }, prev ? 1000 : 600);
+    setTimeout(function(){ if(run !== st.run) return; stopCam(); found(box, prev); }, prev ? 1000 : 600);
     return true;
   }
   function saveLog(){ try { localStorage.setItem(LOG_KEY, JSON.stringify(st.log)); } catch(e){} renderLog(); }
@@ -245,11 +253,20 @@
     var r = L.addScan(st.log, box ? box.trackKey : code, box, how, Date.now());
     st.log = r.log; saveLog(); return r.prev;
   }
+  function logText(x){
+    var b = x.ok ? L.findBox(st.boxes, x.code) : null, s = b ? boxState(b) : '', pg;
+    if(s === 'sent') return '📦 เก็บแล้ว';
+    if(s === 'pending') return '⏳ ยังไม่ได้ส่ง';
+    if(s === 'part'){ pg = L.progress(b.items || [], st.drafts[tk(b)].rows); return 'นับ ' + pg.done + '/' + pg.total; }
+    return String(x.how).replace(/ [\d.]+ วิ$/, '');
+  }
   function renderLog(){
+    var wait = pendings().length;
+    $('pend').innerHTML = wait ? '<div class="card dup row2"><b>⏳ ยังไม่ได้ส่ง ' + wait + ' กล่อง</b><button data-flush="1"' + (st.sending ? ' disabled' : '') + '>' + (st.sending ? 'กำลังส่ง…' : 'ส่งใหม่') + '</button></div>' : '';
     var hit = st.log.filter(function(x){ return x.ok; }).length, miss = st.log.length - hit;
     $('log').innerHTML = (st.undo ? '<div class="undo"><span>ลบแล้ว ' + st.undo.length + ' เลข</span><button data-undo="1">เลิกทำ</button></div>' : '')
       + (st.log.length ? '<div class="logHead"><b>วันนี้เจอ ' + hit + ' กล่อง' + (miss ? ' • ไม่อยู่ในรายการ ' + miss : '') + '</b><button data-clear="1">' + (st.clearAsk ? 'ยืนยันล้าง?' : 'ล้างทั้งหมด') + '</button></div>' : '')
-      + st.log.map(function(x){ return '<div class="logRow"><span>' + (x.ok ? '✅ ' : '❌ ') + tail4(x.code) + ' <span class="muted">' + esc(String(x.how).replace(/ [\d.]+ วิ$/, '')) + '</span></span><button data-del="' + esc(x.code) + '" aria-label="ลบ ' + esc(x.code) + '">✕</button></div>'; }).join('');
+      + st.log.map(function(x){ return '<div class="logRow"><span>' + (x.ok ? '✅ ' : '❌ ') + (x.ok ? '<button class="lk" data-open="' + esc(x.code) + '">' + tail4(x.code) + '</button>' : tail4(x.code)) + ' <span class="muted">' + esc(logText(x)) + '</span></span><button data-del="' + esc(x.code) + '" aria-label="ลบ ' + esc(x.code) + '">✕</button></div>'; }).join('');
   }
   function removeLog(rows){
     st.undo = rows; st.clearAsk = false;
@@ -273,8 +290,239 @@
   function openBox(key, how){
     var box = L.findBox(st.boxes, key); if(!box) return;
     var prev = addLog(box.trackCn, box, how);
-    beep(prev ? 'dup' : 'hit'); result(box.trackCn, box, prev);
+    beep(prev ? 'dup' : 'hit'); found(box, prev);
   }
+  function openBtn(box){ var s = boxState(box); return (box.items || []).length ? '<button class="big pri" data-open="' + esc(box.trackKey) + '">' + (s === 'sent' ? 'ดู / แก้ยอดที่เก็บไว้' : (s ? 'นับต่อ' : 'เปิดรายการ')) + '</button>' : ''; }
+  // เก็บยอดแล้ว = บอกก่อน ไม่เปิดให้นับซ้ำทันที ; ยังไม่เก็บ = เปิดรายการเลย
+  function found(box, prev){
+    if(!box.items){ result(box.trackCn, box, prev); return; }
+    if(boxState(box) === 'sent'){
+      result(box.trackCn, box, null);
+      $('result').insertAdjacentHTML('afterbegin', '<div class="card dup"><b>⚠️ กล่องนี้เก็บยอดแล้ว</b></div>');
+      $('result').insertAdjacentHTML('beforeend', openBtn(box));
+      return;
+    }
+    openItems(box, prev ? '⚠️ กล่องนี้สแกนแล้ว นับต่อได้เลย' : '');
+  }
+
+  // ===== รายการของในกล่อง: ดูของเทียบรูปแล้วเช็กเอง =====
+  function readDrafts(){
+    try {
+      var d = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}') || {};
+      Object.keys(d).forEach(function(k){ if(!d[k] || !d[k].rows || Date.now() - d[k].at > 2592000000) delete d[k]; });
+      return d;
+    } catch(e){ return {}; }
+  }
+  function newId(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 12); }
+  function readDev(){
+    var v = ''; try { v = localStorage.getItem(DEV_KEY) || ''; } catch(e){}
+    if(!/^[0-9a-z]{6,40}$/.test(v)){ v = newId(); try { localStorage.setItem(DEV_KEY, v); } catch(e){} }
+    return v;
+  }
+  function saveDrafts(){
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(st.drafts)); }
+    catch(e){ status('⚠️ เครื่องนี้จำยอดไว้ไม่ได้ อย่าปิดแอปก่อนกดเก็บกล่อง', 'warn'); }
+  }
+  function tk(box){ return L.normCode(box.trackKey); }
+  // sent เก็บแล้ว, pending รอส่ง, part นับค้าง, '' ยังไม่นับ
+  function boxState(box){
+    var d = st.drafts[tk(box)];
+    if(d && d.pending) return 'pending';
+    if(d && d.sent) return 'sent';
+    if(d && Object.keys(d.rows).length) return 'part';
+    return st.saved[tk(box)] ? 'sent' : '';
+  }
+  function draftOf(box){
+    var k = tk(box), d = st.drafts[k], s = st.saved[k];
+    if(!d){
+      d = st.drafts[k] = { rows: {}, note: '', id: '', base: '', at: Date.now() };
+      if(s) takeSaved(box, d, s);
+    }
+    return d;
+  }
+  function takeSaved(box, d, s){
+    d.rows = L.fromSaveRows(box.items || [], s.rows, Boolean(box.multi)); d.note = s.note || '';
+    d.id = d.base = s.id; d.sent = true; d.pending = false; d.at = Date.now();
+  }
+  function touch(){
+    var d = draftOf(st.box); d.at = Date.now(); d.id = ''; d.sent = false; d.pending = false;
+    st.sum = false; st.clash = null; saveDrafts();
+  }
+  function openItems(box, note){
+    if(!(box.items || []).length){ result(box.trackCn, box, null); status('⚠️ ไม่มีรายการสินค้าของกล่องนี้ให้เช็ก กรุณานับที่คอม', 'warn'); return; }
+    st.box = box; st.edit = null; st.sum = false; st.clash = null; st.back = null;
+    $('result').innerHTML = ''; $('note').value = draftOf(box).note;
+    history.pushState({ v: 'items' }, '');
+    status(note || '', 'warn'); show(); renderItems(); window.scrollTo(0, 0);
+  }
+  function leaveItems(pop){
+    var box = st.box; if(!box) return;
+    if(st.view) closeView();
+    var d = st.drafts[tk(box)];
+    if(d && !d.sent && !d.pending && !Object.keys(d.rows).length && !d.note) delete st.drafts[tk(box)];
+    saveDrafts(); st.box = null; clearTimeout(st.backTm);
+    status(''); show(); renderLog(); window.scrollTo(0, 0);
+    if(!pop){ st.skipPop++; history.back(); }
+  }
+  function unit(it){ return it.p > 1 ? 'ชุด' : 'ชิ้น'; }
+  function title(it){ return it.spec && !/^\d{9,}$/.test(it.spec) ? it.spec : (it.name || it.sku || '-'); }
+  function rowText(it, r){
+    var c = L.toCount(r, it.q), u = unit(it);
+    if(st.box.multi) return 'กล่องนี้ ' + c.g + (c.i ? ' • เสีย ' + c.i : '');
+    return 'รับ ' + c.g + '/' + it.q + ' ' + u + (r.t === 'short' ? ' • ขาด ' + r.n : (r.t === 'dmg' ? ' • เสีย ' + r.n : (r.t === 'over' ? ' • เกิน ' + r.n : '')));
+  }
+  function imgHtml(it, big){
+    var full = L.imgFull(it.u), bad = st.imgBad, list = (big ? [full, it.u] : [it.u, full]).filter(function(u){ return u && !bad[u]; });
+    return list.length ? '<img src="' + esc(list[0]) + '" alt="" data-h="' + it.h + '" data-big="' + (big ? 1 : '') + '" referrerpolicy="no-referrer"' + (big ? '' : ' loading="lazy"') + '>' : '<span>' + (it.u ? 'รูปไม่ขึ้น' : 'ไม่มีรูป') + '</span>';
+  }
+  function imgWarn(it){
+    if(!it.u) return '';
+    var f = L.imgFull(it.u);
+    if(!it.m) return '⚠️ รูปอาจไม่ตรงลาย' + (it.s ? ' (รูปของ: ' + it.s + ')' : '');
+    return st.box.items.some(function(x){ return x.h !== it.h && x.u && L.imgFull(x.u) === f; }) ? '⚠️ รูปซ้ำกับรายการอื่น ดูชื่อลายด้วย' : '';
+  }
+  function info(it){
+    var w = imgWarn(it), t = title(it);
+    return '<div class="spec">' + esc(t) + '</div><div class="muted">' + esc(it.sku || '(ไม่มี SKU)') + (it.name && it.name !== t ? ' • ' + esc(it.name) : '') + '</div>'
+      + '<div class="ord">' + (st.box.multi ? 'ทั้งบิลสั่ง ' : 'สั่ง ') + '<b>' + it.q + '</b> ' + unit(it) + (it.p > 1 ? ' <span class="pack">ชุดละ ' + it.p + ' ชิ้น</span>' : '') + '</div>'
+      + (it.n ? '<span class="pill warn">ต้องสร้าง SKU ที่คอม</span>' : '') + (it.c ? '<span class="pill cust">ของลูกค้า</span>' : '') + (w ? '<div class="iwarn">' + esc(w) + '</div>' : '');
+  }
+  function stepper(k, label, v){ return '<div class="step"><span>' + label + '</span><button data-step="' + k + ',-1" aria-label="ลด">−</button><input type="number" inputmode="numeric" min="0" data-num="' + k + '" value="' + v + '" aria-label="' + label + '"><button data-step="' + k + ',1" aria-label="เพิ่ม">+</button></div>'; }
+  function editText(it){ var c = L.toCount(L.clampRow(st.edit.row, it.q), it.q); return st.box.multi ? 'เจอในกล่องนี้ ' + (c.g + c.i) + ' ' + unit(it) : 'รับของดี ' + c.g + ' จาก ' + it.q + ' ' + unit(it); }
+  function actions(it){
+    var multi = Boolean(st.box.multi), e = st.edit && st.edit.h === it.h ? st.edit : null, r = L.rowOf(draftOf(st.box).rows, it);
+    if(e) return (multi ? stepper('n', 'ของดี', e.row.n) + stepper('d', 'เสีย', e.row.d) : stepper('n', { short: 'ขาด', dmg: 'เสีย', over: 'เกิน' }[e.row.t], e.row.n))
+      + '<div class="muted" id="editTxt">' + editText(it) + '</div>'
+      + '<div class="acts two"><button data-act="cancel">ยกเลิก</button><button class="pri" data-act="save">ตกลง</button></div>';
+    return (multi
+      ? '<div class="acts m"><button class="okb" data-act="ok">✓ มาครบ ' + it.q + '</button><button data-act="found">ใส่จำนวน</button><button data-act="none">ไม่มี</button></div>'
+      : '<div class="acts"><button class="okb" data-act="ok">✓ ครบ</button><button data-act="short">ขาด</button><button data-act="dmg">เสีย</button><button data-act="over">เกิน</button></div>')
+      + (r ? '<button class="unchk" data-act="clear">ยกเลิกเช็ก (ตอนนี้ ' + esc(rowText(it, r)) + ')</button>' : '');
+  }
+  function itemCard(it){ return '<div class="item" data-h="' + it.h + '"><div class="top"><button class="pic" data-view="' + it.h + '" aria-label="ดูรูปใหญ่">' + imgHtml(it) + '</button><div class="inf">' + info(it) + '</div></div>' + actions(it) + '</div>'; }
+  function miniRow(it, r){ return '<button class="mini' + (r.t === 'ok' ? '' : ' odd') + '" data-mini="' + it.h + '"><span class="mpic">' + imgHtml(it) + '</span><span class="mtx"><b>' + (r.t === 'ok' ? '✅ ' : '⚠️ ') + esc(title(it)) + '</b><span class="muted">' + esc(it.sku) + '</span></span><span class="mq">' + esc(rowText(it, r)) + '</span></button>'; }
+  function renderItems(){
+    var box = st.box; if(!box) return;
+    var d = draftOf(box), items = box.items, pg = L.progress(items, d.rows), size = {}, told = {}, left = '', done = '';
+    items.forEach(function(it){ if(it.g) size[it.g] = (size[it.g] || 0) + 1; });
+    items.forEach(function(it){
+      var r = L.rowOf(d.rows, it);
+      if(r){ done += st.open === it.h ? itemCard(it) : miniRow(it, r); return; }
+      if(it.g && size[it.g] > 1 && !told[it.g]){ told[it.g] = true; left += '<div class="grp">⚠️ สินค้านี้มี ' + size[it.g] + ' ลายคล้ายกัน ดูลายให้ตรงก่อนกด</div>'; }
+      left += itemCard(it);
+    });
+    $('boxHead').innerHTML = '<div class="code">' + tail4(box.trackCn) + '</div><div class="muted">' + esc((box.bills || []).join(', ')) + ' • ' + (box.isTvs ? 'TVS' : 'ลูกค้า') + '</div>'
+      + (box.multi ? '<div class="grp">📦 บิลนี้แบ่งมา ' + Number(box.multi) + ' กล่อง ใส่เฉพาะของที่เจอในกล่องนี้</div>' : '');
+    $('prog').textContent = 'เช็กแล้ว ' + pg.done + '/' + pg.total;
+    $('items').innerHTML = left + (done ? '<div class="doneHead">เช็กแล้ว ' + pg.done + ' รายการ (แตะเพื่อแก้)</div>' + done : '');
+    renderBar();
+  }
+  function renderBar(){
+    var box = st.box, d = draftOf(box), pg = L.progress(box.items, d.rows), h = '';
+    if(st.clash) h = '<div class="sum"><b>กล่องนี้มีเครื่องอื่นเก็บยอดไว้แล้ว เมื่อ ' + hm(st.clash.at) + '</b><div class="acts two"><button data-bar="theirs">ใช้ยอดเครื่องนั้น</button><button data-bar="mine">ใช้ยอดของฉันแทน</button></div></div>';
+    else if(st.sum) h = '<div class="sum"><b>ตรวจอีกครั้งก่อนเก็บ</b>' + pg.odd.map(function(it){ return '<div>⚠️ ' + esc(title(it)) + ' — ' + esc(rowText(it, L.rowOf(d.rows, it))) + '</div>'; }).join('') + (d.note ? '<div>📝 ' + esc(d.note) + '</div>' : '') + '</div>';
+    if(st.back && !st.sum && !st.clash) h += '<div class="undo"><span>' + esc(st.back.text) + '</span><button data-bar="undo">ย้อนกลับ</button></div>';
+    if(!st.clash) h += '<div class="acts ' + (st.sum ? 'two' : 'one') + '">' + (st.sum ? '<button data-bar="edit">กลับไปแก้</button>' : '')
+      + '<button class="pri keep" data-bar="keep"' + (pg.left || d.sent || st.sending ? ' disabled' : '') + '>' + (st.sending ? 'กำลังเก็บ…' : (pg.left ? 'เหลืออีก ' + pg.left + ' รายการ' : (d.sent ? '✅ เก็บแล้ว' : (d.pending ? '📤 ส่งใหม่' : (st.sum ? 'ยืนยัน เก็บกล่องนี้' : '📦 เก็บกล่องนี้'))))) + '</button></div>';
+    $('bar').innerHTML = h;
+  }
+  function hm(at){ var d = new Date(at); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ' น.'; }
+  function item(h){ return st.box && st.box.items.filter(function(x){ return x.h === h; })[0]; }
+  function setRow(it, row, text){
+    var d = draftOf(st.box), prev = d.rows[it.h];
+    if(row) d.rows[it.h] = L.clampRow(row, it.q); else delete d.rows[it.h];
+    st.back = { h: it.h, prev: prev, text: text + ' «' + title(it) + '»' };
+    clearTimeout(st.backTm); st.backTm = setTimeout(function(){ st.back = null; if(st.box) renderBar(); }, 6000);
+    st.edit = null; st.open = ''; touch(); renderItems();
+  }
+  function act(it, a){
+    if(a === 'ok') setRow(it, { t: 'ok' }, '✓ ครบ');
+    else if(a === 'none') setRow(it, { t: 'found', n: 0, d: 0 }, 'ไม่มีในกล่องนี้');
+    else if(a === 'clear') setRow(it, null, 'ยกเลิกเช็ก');
+    else if(a === 'cancel'){ st.edit = null; st.open = ''; renderItems(); }
+    else if(a === 'save'){ var r = L.clampRow(st.edit.row, it.q), full = L.toCount(r, it.q); if(st.box.multi && full.g === it.q && !full.i) r = { t: 'ok' }; setRow(it, r, 'บันทึกแล้ว'); }
+    else {
+      var old = L.rowOf(draftOf(st.box).rows, it);
+      st.edit = { h: it.h, row: old && old.t === a ? { t: a, n: old.n, d: old.d } : { t: a, n: 1, d: 0 } };
+      renderItems();
+    }
+  }
+  function editNum(k, v, it){ st.edit.row[k] = v; st.edit.row = Object.assign(L.clampRow(st.edit.row, it.q)); $('editTxt').textContent = editText(it); }
+
+  // ===== รูปเต็มจอ =====
+  function openView(h){
+    var rows = draftOf(st.box).rows, un = st.box.items.filter(function(x){ return !L.rowOf(rows, x); }), dn = st.box.items.filter(function(x){ return L.rowOf(rows, x); });
+    st.view = { keys: un.concat(dn).map(function(x){ return x.h; }), i: 0 }; st.view.i = st.view.keys.indexOf(h);
+    history.pushState({ v: 'view' }, ''); renderView();
+  }
+  function closeView(pop){ if(!st.view) return; st.view = null; $('viewer').className = 'hide'; $('viewer').innerHTML = ''; if(!pop){ st.skipPop++; history.back(); } }
+  function moveView(n){ var v = st.view, i = v.i + n; if(i >= 0 && i < v.keys.length){ v.i = i; renderView(); } }
+  function renderView(){
+    var v = st.view, it = item(v.keys[v.i]); if(!it){ closeView(); return; }
+    var r = L.rowOf(draftOf(st.box).rows, it);
+    $('viewer').className = '';
+    $('viewer').innerHTML = '<div class="vtop"><b>' + (v.i + 1) + '/' + v.keys.length + '</b>' + (r ? '<span class="pill">' + (r.t === 'ok' ? '✅ ' : '⚠️ ') + esc(rowText(it, r)) + '</span>' : '<span></span>') + '<button data-v="close">✕ ปิด</button></div>'
+      + '<div class="vimg">' + imgHtml(it, true) + '</div><div class="vinf">' + info(it) + '</div>'
+      + '<div class="acts v"><button data-v="prev" aria-label="ก่อนหน้า"' + (v.i ? '' : ' disabled') + '>◀</button><button class="okb" data-v="ok">✓ ' + (st.box.multi ? 'มาครบ ' + it.q : 'ครบ') + '</button><button data-v="next" aria-label="ถัดไป"' + (v.i < v.keys.length - 1 ? '' : ' disabled') + '>▶</button></div>';
+  }
+  function viewOk(){
+    var v = st.view, it = item(v.keys[v.i]); act(it, 'ok');
+    var rows = draftOf(st.box).rows, next = -1;
+    for(var n = 1; n < v.keys.length; n++){ var j = (v.i + n) % v.keys.length; if(!L.rowOf(rows, item(v.keys[j]))){ next = j; break; } }
+    if(next < 0) closeView(); else { v.i = next; renderView(); }
+  }
+
+  // ===== เก็บกล่อง =====
+  // ส่งซ้ำด้วยเลขเดิมได้ เซิร์ฟเวอร์ไม่บันทึกซ้ำ
+  function send(box, d){
+    d.id = d.id || newId(); d.pending = true; saveDrafts();
+    var id = d.id, k = tk(box);
+    return call('count_m_save', { track: k, id: id, base: d.base || '', dev: st.dev, note: d.note, rows: L.toSaveRows(box.items, d.rows) }).then(function(r){
+      st.saved[k] = r.saved;
+      if(d.id === id){ d.base = id; d.sent = true; d.pending = false; saveDrafts(); }
+      return r.saved;
+    }).catch(function(e){
+      // ถูกปฏิเสธจริงจึงเลิกค้างส่ง ถ้าเน็ตหลุดยังค้างไว้
+      if(e.code === 'CONFLICT'){ d.pending = false; st.saved[k] = e.data.saved; saveDrafts(); }
+      else if(e.code === 'BAD_DATA' || e.code === 'TOO_BIG'){ d.pending = false; d.id = ''; saveDrafts(); }
+      throw e;
+    });
+  }
+  function keep(){
+    var box = st.box, d = draftOf(box), pg = L.progress(box.items, d.rows), t = Date.now();
+    if(pg.left || st.sending) return;
+    if((pg.odd.length || d.note) && !st.sum && !d.pending){ st.sum = true; renderBar(); return; }
+    st.sending = true; renderBar(); lockItems(true);
+    var tick = setInterval(function(){ status('กำลังเก็บยอด… ' + Math.round((Date.now() - t) / 1000) + ' วิ'); }, 1000);
+    status('กำลังเก็บยอด…');
+    send(box, d).then(function(){
+      st.sending = false; clearInterval(tick); lockItems(false); beep('hit');
+      if(st.box === box) leaveItems();
+      if(!st.mode && !st.box) $('result').innerHTML = '<div class="card hit"><b>📦 เก็บแล้ว</b>' + boxInfo(box) + '<div class="muted">ยอดจะขึ้นที่หน้านับในคอมเอง</div></div>';
+      renderLog();
+    }, function(e){
+      st.sending = false; clearInterval(tick); lockItems(false); beep('miss');
+      if(e.code === 'CONFLICT' && st.box === box){ st.clash = e.data.saved; status(''); }
+      else status('❌ ' + e.message + (d.pending ? ' • ยอดยังอยู่ในเครื่องนี้' : ''), 'err');
+      if(st.box) renderBar(); renderLog();
+    });
+  }
+  function lockItems(on){ $('items').classList.toggle('lock', on); $('note').disabled = on; }
+  function pendings(){ return st.boxes.filter(function(b){ return (st.drafts[tk(b)] || {}).pending; }); }
+  function flush(){
+    if(st.sending) return;
+    var list = pendings(); if(!list.length) return;
+    st.sending = true; renderLog();
+    var fail = '', step = function(){
+      var b = list.shift();
+      if(!b){ st.sending = false; if(fail) status('⚠️ ' + fail, 'warn'); else status('✅ ส่งยอดที่ค้างครบแล้ว', 'ok'); renderLog(); if(st.box) renderItems(); return; }
+      var d = draftOf(b);
+      if(L.progress(b.items || [], d.rows).left){ d.pending = false; saveDrafts(); fail = 'บิลของ ' + b.trackCn + ' เปลี่ยนไป เปิดกล่องแล้วเช็กแถวที่เหลือ'; step(); return; }
+      send(b, d).then(step, function(e){ fail = b.trackCn + ': ' + e.message; step(); });
+    };
+    step();
+  }
+
 
   // ===== พิมพ์เลขท้าย 4 ตัว =====
   function openType(){
@@ -301,7 +549,7 @@
     if(Date.now() - st.loadedAt < STALE_MS){ startCam('scan'); return; }
     // รายการเก่าเกิน 30 นาที โหลดก่อน กันบอกผิดว่าไม่อยู่ในรายการ
     load().then(function(ok){
-      if(!st.pair || st.typing || st.mode || document.hidden) return;
+      if(!st.pair || st.typing || st.mode || st.box || document.hidden) return;
       startCam('scan');
       if(!ok) status('⚠️ โหลดรายการใหม่ไม่ได้ กำลังใช้รายการเดิม', 'warn');
     });
@@ -312,11 +560,13 @@
   $('btnAbc').onclick = function(){ setAbc(!st.abc); $('tail').blur(); $('tail').focus(); };
   $('result').onclick = function(ev){
     var b = ev.target.closest('button'); if(!b) return;
+    if(b.dataset.open){ var ob = L.findBox(st.boxes, b.dataset.open); if(ob) openItems(ob); return; }
     if(b.dataset.yes) openBox(b.dataset.yes, 'ยืนยันเอง');
     if(b.dataset.no){ st.rejected[b.dataset.no] = true; $('result').innerHTML = ''; startCam('scan'); }
   };
   $('log').onclick = function(ev){
     var b = ev.target.closest('button'); if(!b) return;
+    if(b.dataset.open){ var ob = L.findBox(st.boxes, b.dataset.open); if(ob && ob.items) openItems(ob); else status('⚠️ กล่องนี้ไม่อยู่ในรายการล่าสุดแล้ว', 'warn'); return; }
     if(b.dataset.del) removeLog(st.log.filter(function(x){ return x.code === b.dataset.del; }));
     else if(b.dataset.undo){ st.log = L.restoreLog(st.log, st.undo || []); st.undo = null; saveLog(); }
     else if(b.dataset.clear){
@@ -327,8 +577,8 @@
   $('btnReload').onclick = load;
   $('btnUnpair').onclick = function(){
     if(!st.unpairAsk){ st.unpairAsk = true; show(); setTimeout(function(){ st.unpairAsk = false; show(); }, 4000); return; }
-    try { localStorage.removeItem(KEY); localStorage.removeItem(LOG_KEY); } catch(e){}
-    st.pair = null; st.boxes = []; st.loadedAt = 0; st.log = []; st.undo = null; st.typing = false; st.unpairAsk = false;
+    try { localStorage.removeItem(KEY); localStorage.removeItem(LOG_KEY); localStorage.removeItem(DRAFT_KEY); } catch(e){}
+    st.pair = null; st.boxes = []; st.loadedAt = 0; st.log = []; st.drafts = {}; st.saved = {}; st.undo = null; st.typing = false; st.unpairAsk = false;
     $('result').innerHTML = ''; $('tail').value = ''; $('tailList').innerHTML = ''; renderLog(); status(''); show();
   };
   $('tail').oninput = renderType;
@@ -336,6 +586,47 @@
     var b = ev.target.closest('[data-pick]'); if(!b) return;
     closeType(); openBox(b.dataset.pick, 'พิมพ์เลข');
   };
+  // ===== ปุ่มในหน้ารายการ =====
+  $('btnBack').onclick = function(){ leaveItems(); };
+  $('pend').onclick = function(ev){ if(ev.target.closest('[data-flush]')) flush(); };
+  $('note').oninput = function(){ draftOf(st.box).note = $('note').value.slice(0, 200); touch(); renderBar(); };
+  $('items').onclick = function(ev){
+    var b = ev.target.closest('button'); if(!b || st.sending) return;
+    if(b.dataset.mini){ st.open = b.dataset.mini; st.edit = null; renderItems(); return; }
+    if(b.dataset.view){ openView(b.dataset.view); return; }
+    var card = b.closest('[data-h].item'), it = card && item(card.dataset.h); if(!it) return;
+    if(b.dataset.step){
+      var p = b.dataset.step.split(','); editNum(p[0], (Number(st.edit.row[p[0]]) || 0) + Number(p[1]), it);
+      card.querySelector('[data-num="' + p[0] + '"]').value = st.edit.row[p[0]]; return;
+    }
+    if(b.dataset.act) act(it, b.dataset.act);
+  };
+  $('items').addEventListener('input', function(ev){ var k = ev.target.dataset.num; if(k && st.edit) editNum(k, ev.target.value, item(st.edit.h)); });
+  $('items').addEventListener('change', function(ev){ var k = ev.target.dataset.num; if(k && st.edit) ev.target.value = st.edit.row[k]; });
+  $('bar').onclick = function(ev){
+    var b = ev.target.closest('button'), a = b && b.dataset.bar; if(!a || st.sending) return;
+    var d = draftOf(st.box);
+    if(a === 'keep') keep();
+    else if(a === 'edit'){ st.sum = false; renderBar(); }
+    else if(a === 'undo'){ if(st.back.prev) d.rows[st.back.h] = st.back.prev; else delete d.rows[st.back.h]; st.back = null; st.edit = null; st.open = ''; touch(); renderItems(); }
+    else if(a === 'theirs'){ takeSaved(st.box, d, st.clash); saveDrafts(); $('note').value = d.note; st.clash = null; st.sum = false; status('ใช้ยอดที่เครื่องอื่นเก็บไว้แล้ว', 'ok'); renderItems(); }
+    else if(a === 'mine'){ d.base = st.clash.id; st.clash = null; st.sum = true; saveDrafts(); keep(); }
+  };
+  $('viewer').onclick = function(ev){
+    var b = ev.target.closest('button'), a = b && b.dataset.v; if(!a) return;
+    if(a === 'close') closeView(); else if(a === 'ok') viewOk(); else moveView(a === 'next' ? 1 : -1);
+  };
+  var tx = 0, ty = 0;
+  $('viewer').addEventListener('touchstart', function(ev){ tx = ev.touches.length === 1 ? ev.touches[0].clientX : NaN; ty = ev.touches[0].clientY; }, { passive: true });
+  $('viewer').addEventListener('touchend', function(ev){ var t = ev.changedTouches[0], dx = t.clientX - tx; if(st.view && Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(t.clientY - ty)) moveView(dx < 0 ? 1 : -1); }, { passive: true });
+  // รูปโหลดไม่ขึ้น: ลองอีกขนาดก่อน แล้วค่อยขึ้นข้อความ
+  document.addEventListener('error', function(ev){
+    var im = ev.target; if(!im || im.tagName !== 'IMG' || !im.dataset.h || !st.box) return;
+    st.imgBad[im.getAttribute('src')] = true;
+    var it = item(im.dataset.h); if(it) im.outerHTML = imgHtml(it, im.dataset.big === '1');
+  }, true);
+  // ปุ่มย้อนกลับของเครื่อง: ปิดรูป แล้วปิดรายการ ไม่ออกจากแอป
+  window.addEventListener('popstate', function(){ if(st.skipPop){ st.skipPop--; return; } if(st.view) closeView(true); else if(st.box) leaveItems(true); });
   // พับแอประหว่างสแกน iPhone จะหยุดกล้อง ปิดให้เรียบร้อยแล้วให้กดเปิดใหม่
   document.addEventListener('visibilitychange', function(){ if(document.hidden && st.mode) stopCam(); else show(); });
   setInterval(function(){ if(!document.hidden) show(); }, 30000);

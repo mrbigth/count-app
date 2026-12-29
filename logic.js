@@ -202,6 +202,15 @@
     items.forEach(function(it){ var r = by[it.h]; if(r && r[1] === it.q) out[it.h] = fromCount(r[2], r[3], r[4], it.q, multi); });
     return out;
   }
+  // เลขที่ต้องเขียนบนสติกเกอร์ของเรา เช่น STKMQ0145-YHL0145-x → YHL0145 ; ไม่มีเลข = ''
+  function yhlNo(sku){ var m = /YHL\d+/i.exec(String(sku || '')); return m ? m[0].toUpperCase() : ''; }
+  // เลข SKU ร้านจีนท้ายตัวเลือก: "50张 马-531" → 531 (กติกาเดียวกับ specShopCode ใน order_hud_shared.js) ; ไม่มี = ''
+  function cnCode(spec){
+    var s = String(spec || '').normalize('NFKC').replace(/&gt;/gi, '>').replace(/(?:>|;|尺寸).*$/, '').replace(/[A-Za-z]*[a-z][A-Za-z]*(?=-\d)/g, ' ').toUpperCase();
+    var re = /(^|[^A-Z0-9])([A-Z]*)-([A-Z]{0,3}\d{2,}[A-Z]{0,2}(?:\+\d+[A-Z]{0,2})*)(?![A-Z0-9.*])/g, m, out = '';
+    while((m = re.exec(s)) !== null){ if(!/\d(?:CM|MM|ML|G|KG)$/.test(m[3])) out = (m[2] && m[2].length <= 2 ? m[2] + '-' : '') + m[3]; }
+    return out;
+  }
   // ลิงก์รูปย่อ → รูปเต็ม (กติกาเดียวกับ imgFull_ ที่หน้าคอม)
   function imgFull(u){
     return String(u || '').split('?')[0].replace(/(\.(?:jpe?g|png|gif|webp))_[^\/]*$/i, '$1').replace(/\.(?:\d+x\d+|search|summ)\.(jpe?g|png|webp)$/i, '.$1');
@@ -215,5 +224,5 @@
     return h < 24 ? h + ' ชั่วโมงที่แล้ว' : Math.floor(h / 24) + ' วันที่แล้ว';
   }
 
-  root.CountLogic = { normCode: normCode, parsePair: parsePair, findBox: findBox, findByTail: findByTail, createVoter: createVoter, SCAN_MODES: SCAN_MODES, prepImage: prepImage, toGray: toGray, bestLines: bestLines, isCleanCode: isCleanCode, findNear: findNear, createGuess: createGuess, restoreLog: restoreLog, todayLog: todayLog, addScan: addScan, findScan: findScan, ageText: ageText, toCount: toCount, fromCount: fromCount, clampRow: clampRow, rowOf: rowOf, progress: progress, toSaveRows: toSaveRows, fromSaveRows: fromSaveRows, imgFull: imgFull };
+  root.CountLogic = { normCode: normCode, parsePair: parsePair, findBox: findBox, findByTail: findByTail, createVoter: createVoter, SCAN_MODES: SCAN_MODES, prepImage: prepImage, toGray: toGray, bestLines: bestLines, isCleanCode: isCleanCode, findNear: findNear, createGuess: createGuess, restoreLog: restoreLog, todayLog: todayLog, addScan: addScan, findScan: findScan, ageText: ageText, toCount: toCount, fromCount: fromCount, clampRow: clampRow, rowOf: rowOf, progress: progress, toSaveRows: toSaveRows, fromSaveRows: fromSaveRows, imgFull: imgFull, yhlNo: yhlNo, cnCode: cnCode };
 })(typeof window !== 'undefined' ? window : globalThis);

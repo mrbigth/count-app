@@ -70,7 +70,12 @@ button:disabled{opacity:.5}
 .pic{flex:none;width:42%;max-width:190px;aspect-ratio:1;padding:0;overflow:hidden;background:#e2e8f0;color:#64748b}
 .pic img,.mpic img{width:100%;height:100%;object-fit:cover;display:block}
 .inf{min-width:0;flex:1}
-.spec{font-size:19px;font-weight:800;line-height:1.3;overflow-wrap:anywhere}
+.yno{display:inline-block;padding:0 8px;border-radius:8px;background:#fde047;font-size:min(30px,7vw);font-weight:800;line-height:1.35;white-space:nowrap}
+.yno.none{font-size:17px;background:#fee2e2;color:#991b1b;white-space:normal;overflow-wrap:anywhere}
+.sku{margin-top:2px;font-size:13px;color:#475569;overflow-wrap:anywhere}
+.spec{margin-top:4px;font-size:16px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.cno{display:inline-block;margin-top:6px;padding:0 8px;border-radius:8px;background:#dbeafe;color:#1e3a8a;font-size:min(23px,5.8vw);font-weight:800;line-height:1.4;max-width:100%;overflow-wrap:anywhere}
+.cno small{font-size:12.5px;font-weight:600}
 .ord{margin-top:6px;font-size:16px}.ord b{font-size:26px}
 .pack{font-size:14px;color:#92400e;font-weight:700;white-space:nowrap}
 .pill.cust{background:#dbeafe;color:#1e3a8a}
@@ -88,7 +93,7 @@ button:disabled{opacity:.5}
 .mini{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:6px 10px;margin-bottom:6px;background:#f0fdf4;border-color:#bbf7d0}
 .mini.odd{background:#fffbeb;border-color:#fcd34d}
 .mpic{flex:none;width:44px;height:44px;border-radius:8px;overflow:hidden;background:#e2e8f0;font-size:10px;display:flex;align-items:center;justify-content:center;white-space:normal;text-align:center}
-.mtx{flex:1;min-width:0}.mtx b,.mtx span{display:block;overflow:hidden;text-overflow:ellipsis}
+.mtx{flex:1;min-width:0}.mtx b{font-size:17px}.mtx b,.mtx span{display:block;overflow:hidden;text-overflow:ellipsis}
 .mq{flex:none;max-width:38%;white-space:normal;text-align:right;font-size:13.5px;font-weight:700}
 .noteBox{display:block;margin-top:16px;font-size:14px;font-weight:600}
 .noteBox input{width:100%;height:48px;margin-top:4px;padding:0 12px;font-size:16px;border:1px solid #cbd5e1;border-radius:10px}

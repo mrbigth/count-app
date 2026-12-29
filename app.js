@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  var VER = '0.4', API_VER = 2, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
+  var VER = '0.4.1', API_VER = 2, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
   var L = window.CountLogic, $ = function(id){ return document.getElementById(id); };
   var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', holdMsg: 0, worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0,
     drafts: readDrafts(), dev: readDev(), saved: {}, box: null, edit: null, open: '', back: null, backTm: 0, sum: false, clash: null, view: null, imgBad: {}, sending: false, skipPop: 0 };
@@ -366,6 +366,8 @@
   }
   function unit(it){ return it.p > 1 ? 'ชุด' : 'ชิ้น'; }
   function title(it){ return it.spec && !/^\d{9,}$/.test(it.spec) ? it.spec : (it.name || it.sku || '-'); }
+  // ชื่อสั้นในแถบล่างและสรุป: เลข YHL นำหน้าเสมอ
+  function label(it){ return (L.yhlNo(it.sku) || it.sku || 'ไม่มี SKU') + ' ' + title(it); }
   function rowText(it, r){
     var c = L.toCount(r, it.q), u = unit(it);
     if(st.box.multi) return 'กล่องนี้ ' + c.g + (c.i ? ' • เสีย ' + c.i : '');
@@ -383,7 +385,9 @@
   }
   function info(it){
     var w = imgWarn(it), t = title(it);
-    return '<div class="spec">' + esc(t) + '</div><div class="muted">' + esc(it.sku || '(ไม่มี SKU)') + (it.name && it.name !== t ? ' • ' + esc(it.name) : '') + '</div>'
+    var no = L.yhlNo(it.sku), cc = L.cnCode(it.spec);
+    return (no ? '<div class="yno">' + no + '</div><div class="sku">' + esc(it.sku) + '</div>' : '<div class="yno none">' + esc(it.sku || 'ไม่มี SKU') + '</div>')
+      + (cc ? '<div class="cno"><small>ร้านจีน</small> ' + esc(cc) + '</div>' : '') + '<div class="spec">' + esc(t) + '</div>' + (it.name && it.name !== t ? '<div class="muted">' + esc(it.name) + '</div>' : '')
       + '<div class="ord">' + (st.box.multi ? 'ทั้งบิลสั่ง ' : 'สั่ง ') + '<b>' + it.q + '</b> ' + unit(it) + (it.p > 1 ? ' <span class="pack">ชุดละ ' + it.p + ' ชิ้น</span>' : '') + '</div>'
       + (it.n ? '<span class="pill warn">ต้องสร้าง SKU ที่คอม</span>' : '') + (it.c ? '<span class="pill cust">ของลูกค้า</span>' : '') + (w ? '<div class="iwarn">' + esc(w) + '</div>' : '');
   }
@@ -400,7 +404,7 @@
       + (r ? '<button class="unchk" data-act="clear">ยกเลิกเช็ก (ตอนนี้ ' + esc(rowText(it, r)) + ')</button>' : '');
   }
   function itemCard(it){ return '<div class="item" data-h="' + it.h + '"><div class="top"><button class="pic" data-view="' + it.h + '" aria-label="ดูรูปใหญ่">' + imgHtml(it) + '</button><div class="inf">' + info(it) + '</div></div>' + actions(it) + '</div>'; }
-  function miniRow(it, r){ return '<button class="mini' + (r.t === 'ok' ? '' : ' odd') + '" data-mini="' + it.h + '"><span class="mpic">' + imgHtml(it) + '</span><span class="mtx"><b>' + (r.t === 'ok' ? '✅ ' : '⚠️ ') + esc(title(it)) + '</b><span class="muted">' + esc(it.sku) + '</span></span><span class="mq">' + esc(rowText(it, r)) + '</span></button>'; }
+  function miniRow(it, r){ return '<button class="mini' + (r.t === 'ok' ? '' : ' odd') + '" data-mini="' + it.h + '"><span class="mpic">' + imgHtml(it) + '</span><span class="mtx"><b>' + (r.t === 'ok' ? '✅ ' : '⚠️ ') + esc(L.yhlNo(it.sku) || it.sku || 'ไม่มี SKU') + '</b><span class="muted">' + esc((L.cnCode(it.spec) ? L.cnCode(it.spec) + ' • ' : '') + title(it)) + '</span></span><span class="mq">' + esc(rowText(it, r)) + '</span></button>'; }
   function renderItems(){
     var box = st.box; if(!box) return;
     var d = draftOf(box), items = box.items, pg = L.progress(items, d.rows), size = {}, told = {}, left = '', done = '';
@@ -420,7 +424,7 @@
   function renderBar(){
     var box = st.box, d = draftOf(box), pg = L.progress(box.items, d.rows), h = '';
     if(st.clash) h = '<div class="sum"><b>กล่องนี้มีเครื่องอื่นเก็บยอดไว้แล้ว เมื่อ ' + hm(st.clash.at) + '</b><div class="acts two"><button data-bar="theirs">ใช้ยอดเครื่องนั้น</button><button data-bar="mine">ใช้ยอดของฉันแทน</button></div></div>';
-    else if(st.sum) h = '<div class="sum"><b>ตรวจอีกครั้งก่อนเก็บ</b>' + pg.odd.map(function(it){ return '<div>⚠️ ' + esc(title(it)) + ' — ' + esc(rowText(it, L.rowOf(d.rows, it))) + '</div>'; }).join('') + (d.note ? '<div>📝 ' + esc(d.note) + '</div>' : '') + '</div>';
+    else if(st.sum) h = '<div class="sum"><b>ตรวจอีกครั้งก่อนเก็บ</b>' + pg.odd.map(function(it){ return '<div>⚠️ ' + esc(label(it)) + ' — ' + esc(rowText(it, L.rowOf(d.rows, it))) + '</div>'; }).join('') + (d.note ? '<div>📝 ' + esc(d.note) + '</div>' : '') + '</div>';
     if(st.back && !st.sum && !st.clash) h += '<div class="undo"><span>' + esc(st.back.text) + '</span><button data-bar="undo">ย้อนกลับ</button></div>';
     if(!st.clash) h += '<div class="acts ' + (st.sum ? 'two' : 'one') + '">' + (st.sum ? '<button data-bar="edit">กลับไปแก้</button>' : '')
       + '<button class="pri keep" data-bar="keep"' + (pg.left || d.sent || st.sending ? ' disabled' : '') + '>' + (st.sending ? 'กำลังเก็บ…' : (pg.left ? 'เหลืออีก ' + pg.left + ' รายการ' : (d.sent ? '✅ เก็บแล้ว' : (d.pending ? '📤 ส่งใหม่' : (st.sum ? 'ยืนยัน เก็บกล่องนี้' : '📦 เก็บกล่องนี้'))))) + '</button></div>';
@@ -431,7 +435,7 @@
   function setRow(it, row, text){
     var d = draftOf(st.box), prev = d.rows[it.h];
     if(row) d.rows[it.h] = L.clampRow(row, it.q); else delete d.rows[it.h];
-    st.back = { h: it.h, prev: prev, text: text + ' «' + title(it) + '»' };
+    st.back = { h: it.h, prev: prev, text: text + ' ' + label(it) };
     clearTimeout(st.backTm); st.backTm = setTimeout(function(){ st.back = null; if(st.box) renderBar(); }, 6000);
     st.edit = null; st.open = ''; touch(); renderItems();
   }

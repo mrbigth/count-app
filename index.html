@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-title" content="นับของ">
+<title>นับของ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css?v=1">
+</head>
+<body>
+<header><b>📦 นับของ</b><span id="age"></span><button id="btnReload" class="hide" aria-label="โหลดรายการกล่องใหม่">🔄 โหลดใหม่</button></header>
+<div id="status" role="status" aria-live="polite" class="hide"></div>
+<main>
+  <section id="vPair" class="hide">
+    <h1>จับคู่กับคอมก่อนใช้งาน</h1>
+    <ol><li>ที่คอม เปิดหน้า <b>นับสินค้าเข้า</b></li><li>กดปุ่ม <b>📱 มือถือ</b> ให้ QR ขึ้น</li><li>กดปุ่มด้านล่าง แล้วส่องกล้องที่ QR</li></ol>
+    <button id="btnPair" class="big pri">📷 จับคู่กับคอม</button>
+  </section>
+  <section id="vCam" class="hide">
+    <div id="cam"><video id="video" playsinline muted autoplay></video><div id="frame"></div><div id="camMsg"></div></div>
+    <div id="zoomRow" class="row hide"><button data-zoom="1">1x</button><button data-zoom="2">2x</button><button data-zoom="3">3x</button></div>
+    <button id="btnStop" class="big">ปิดกล้อง</button>
+  </section>
+  <section id="vHome" class="hide">
+    <div id="result"></div>
+    <button id="btnScan" class="big pri">📷 สแกนกล่อง</button>
+    <label id="tailBox">สแกนไม่ติด พิมพ์เลขท้าย 4 ตัวขึ้นไป<input id="tail" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="เช่น 9854"></label>
+    <div id="tailList"></div>
+    <div id="log"></div>
+  </section>
+</main>
+<footer><span id="ver"></span><button id="btnUnpair" class="hide">เลิกจับคู่เครื่องนี้</button></footer>
+<script src="logic.js?v=1"></script>
+<script src="zxing-reader.js?v=3.1.9"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

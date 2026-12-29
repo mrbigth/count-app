@@ -146,8 +146,12 @@
   // จดเลขที่สแกนวันนี้ เลขละแถว คืนครั้งก่อนหน้าถ้าเป็นเลขซ้ำ
   function sameDay(a, b){ return new Date(a).toDateString() === new Date(b).toDateString(); }
   function todayLog(log, now){ return (Array.isArray(log) ? log : []).filter(function(x){ return x && x.code && x.at && sameDay(x.at, now); }); }
+  function findScan(log, code, now){
+    var k = normCode(code);
+    return todayLog(log, now).filter(function(x){ return normCode(x.code) === k; })[0] || null;
+  }
   function addScan(log, code, ok, how, now){
-    var k = normCode(code), list = todayLog(log, now), prev = list.filter(function(x){ return normCode(x.code) === k; })[0] || null;
+    var list = todayLog(log, now), prev = findScan(list, code, now);
     var row = { code: code, ok: Boolean(ok), how: how, at: now, dup: Boolean(prev) };
     return { prev: prev, log: [row].concat(list.filter(function(x){ return x !== prev; })) };
   }
@@ -165,5 +169,5 @@
     return h < 24 ? h + ' ชั่วโมงที่แล้ว' : Math.floor(h / 24) + ' วันที่แล้ว';
   }
 
-  root.CountLogic = { normCode: normCode, parsePair: parsePair, findBox: findBox, findByTail: findByTail, createVoter: createVoter, SCAN_MODES: SCAN_MODES, prepImage: prepImage, toGray: toGray, bestLines: bestLines, isCleanCode: isCleanCode, findNear: findNear, createGuess: createGuess, restoreLog: restoreLog, todayLog: todayLog, addScan: addScan, ageText: ageText };
+  root.CountLogic = { normCode: normCode, parsePair: parsePair, findBox: findBox, findByTail: findByTail, createVoter: createVoter, SCAN_MODES: SCAN_MODES, prepImage: prepImage, toGray: toGray, bestLines: bestLines, isCleanCode: isCleanCode, findNear: findNear, createGuess: createGuess, restoreLog: restoreLog, todayLog: todayLog, addScan: addScan, findScan: findScan, ageText: ageText };
 })(typeof window !== 'undefined' ? window : globalThis);

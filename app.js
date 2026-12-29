@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  var VER = '0.3.1 (ทดสอบสแกน)', API_VER = 1, KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
+  var VER = '0.3.2 (ทดสอบสแกน)', API_VER = 1, KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
   var L = window.CountLogic, $ = function(id){ return document.getElementById(id); };
   var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', holdMsg: 0, worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0 };
 
@@ -58,13 +58,13 @@
   // ===== กล้อง =====
   // iPhone เล่นเสียงได้เฉพาะเสียงที่เปิดจากการแตะ
   function initAudio(){ try { st.audio = st.audio || new (window.AudioContext || window.webkitAudioContext)(); st.audio.resume(); } catch(e){} }
-  // เจอ = ติ๊ดสูง 1 ครั้ง, ซ้ำหรือต้องยืนยัน = ติ๊ดกลาง 3 ครั้ง, ไม่พบ = เสียงต่ำ 2 ครั้ง
+  // เจอ = ติ๊ดสูง 1 ครั้ง, ต้องยืนยัน = ติ๊ดสูง 2 ครั้ง, ซ้ำ = ติ๊ดกลาง 3 ครั้ง, ไม่พบ = เสียงต่ำ 2 ครั้ง
   function beep(kind){
     var a = st.audio; if(!a) return;
     try {
-      (kind === 'hit' ? [0] : (kind === 'dup' ? [0, 0.16, 0.32] : [0, 0.18])).forEach(function(d){
+      (kind === 'hit' ? [0] : (kind === 'dup' ? [0, 0.16, 0.32] : (kind === 'ask' ? [0, 0.2] : [0, 0.18]))).forEach(function(d){
         var o = a.createOscillator(), g = a.createGain();
-        o.frequency.value = kind === 'hit' ? 1200 : (kind === 'dup' ? 700 : 280); g.gain.value = 0.25;
+        o.frequency.value = kind === 'hit' ? 1200 : (kind === 'dup' ? 700 : (kind === 'ask' ? 1000 : 280)); g.gain.value = 0.25;
         o.connect(g); g.connect(a.destination); o.start(a.currentTime + d); o.stop(a.currentTime + d + 0.12);
       });
     } catch(e){}
@@ -159,12 +159,13 @@
     var box = L.findBox(st.boxes, code); if(!box) return false;
     // กรอบเหลืองแวบหนึ่งก่อนถาม จะได้ไม่เหมือนกล้องดับไปเอง
     var mine = ++st.run;
-    beep('dup'); $('cam').className = 'ask'; $('camMsg').textContent = '🔍 เจอกล่องที่น่าจะใช่';
+    var old = scanned(box);
+    beep(old ? 'dup' : 'ask'); $('cam').className = old ? 'dup' : 'ask'; $('camMsg').textContent = old ? '⚠️ น่าจะเป็นกล่องที่สแกนแล้ว' : '🔍 เจอกล่องที่น่าจะใช่';
     setTimeout(function(){ if(mine === st.run){ stopCam(); askBox(box, code); } }, 500);
     return true;
   }
   function askBox(box, code){
-    $('result').innerHTML = '<div class="card dup"><b>น่าจะเป็นกล่องนี้ ใช่ไหม</b><div class="muted">บาร์โค้ดอ่านได้ไม่ครบ เทียบเลขกับบนป้ายก่อนกด</div>' + boxInfo(box)
+    $('result').innerHTML = (scanned(box) ? DUP_CARD : '') + '<div class="card dup"><b>น่าจะเป็นกล่องนี้ ใช่ไหม</b><div class="muted">บาร์โค้ดอ่านได้ไม่ครบ เทียบเลขกับบนป้ายก่อนกด</div>' + boxInfo(box)
       + '<button class="big pri" data-yes="' + esc(box.trackKey) + '">ใช่ กล่องนี้</button><button class="big" data-no="' + esc(code) + '">ไม่ใช่ สแกนต่อ</button></div>';
     window.scrollTo(0, 0);
   }
@@ -232,8 +233,11 @@
     return true;
   }
   function saveLog(){ try { localStorage.setItem(LOG_KEY, JSON.stringify(st.log)); } catch(e){} renderLog(); }
+  // จดด้วยเลขเดียวกันเสมอ ไม่ว่าจะสแกน ยืนยันเอง หรือพิมพ์เลข
+  function scanned(box){ return Boolean(L.findScan(st.log, box.trackKey, Date.now())); }
+  var DUP_CARD = '<div class="card dup"><b>⚠️ กล่องนี้สแกนแล้ว</b></div>';
   function addLog(code, box, how){
-    var r = L.addScan(st.log, code, box, how, Date.now());
+    var r = L.addScan(st.log, box ? box.trackKey : code, box, how, Date.now());
     st.log = r.log; saveLog(); return r.prev;
   }
   function renderLog(){
@@ -256,7 +260,7 @@
   }
   function result(code, box, prev){
     $('result').innerHTML = box
-      ? (prev ? '<div class="card dup"><b>⚠️ กล่องนี้สแกนแล้ว</b></div>' : '') + '<div class="card hit">' + boxInfo(box) + '</div>'
+      ? (prev ? DUP_CARD : '') + '<div class="card hit">' + boxInfo(box) + '</div>'
       : '<div class="card miss"><b>เลขนี้ไม่ใช่กล่องในรายการ</b><div class="code">' + tail4(code) + '</div><div class="muted">ลองสแกนสติกเกอร์ใบอื่นบนกล่อง หรือกดโหลดใหม่ถ้าเพิ่งเพิ่มบิลที่คอม</div></div>';
     window.scrollTo(0, 0);
   }
@@ -281,7 +285,7 @@
     for(var i = 0; i < 4; i++) cells += '<span class="' + (i === Math.min(q.length, 3) ? 'on' : '') + '">' + esc(q[i] || '') + '</span>';
     $('cells').innerHTML = cells;
     $('tailMsg').textContent = q.length < 4 ? (q.length ? 'อีก ' + (4 - q.length) + ' ตัว' : 'ดูเลขยาวใต้บาร์โค้ดบนป้ายจีน') : (!hits.length ? 'ไม่มีกล่องที่ลงท้าย ' + q + ' ตรวจเลขอีกครั้ง หรือกดโหลดใหม่' : (hits.length === 1 ? 'พบ 1 กล่อง เทียบเลขเต็มกับบนป้าย' : '⚠️ มี ' + hits.length + ' กล่องเลขท้ายซ้ำ ดูเลขเต็มบนป้าย'));
-    $('tailList').innerHTML = hits.map(function(b){ return '<div class="card">' + boxInfo(b) + '<button class="big pri" data-pick="' + esc(b.trackKey) + '">ใช่ กล่องนี้</button></div>'; }).join('');
+    $('tailList').innerHTML = hits.map(function(b){ return '<div class="card">' + boxInfo(b) + (scanned(b) ? '<span class="pill warn">⚠️ สแกนแล้ว</span>' : '') + '<button class="big pri" data-pick="' + esc(b.trackKey) + '">ใช่ กล่องนี้</button></div>'; }).join('');
     if(q.length === 4) $('btnType').scrollIntoView({ block: 'start' });
   }
 

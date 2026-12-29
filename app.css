@@ -31,8 +31,19 @@ button:disabled{opacity:.5}
 .muted{color:#64748b;font-size:14px;overflow-wrap:anywhere}
 .pill{display:inline-block;margin:6px 6px 0 0;padding:2px 10px;border-radius:99px;font-size:13.5px;font-weight:700;background:#e2e8f0;white-space:nowrap}
 .pill.warn{background:#fef3c7;color:#92400e}
-#tailBox{display:block;margin-top:18px;font-size:14.5px;color:#475569}
-#tail{display:block;width:100%;margin-top:4px;min-height:48px;padding:8px 12px;font-size:18px;border:1px solid #cbd5e1;border-radius:10px}
-#tailList button{display:block;width:100%;margin-top:8px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#tailBox{position:relative;display:block}
+#cells{display:flex;gap:10px;justify-content:center}
+#cells span{width:62px;height:72px;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:800;background:#fff;border:2px solid #cbd5e1;border-radius:12px}
+#cells span.on{border-color:#1d4ed8;box-shadow:0 0 0 3px #dbeafe}
+#tail{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:18px}
+#tailMsg{text-align:center;font-weight:600;color:#475569}
+.tail{color:#1d4ed8;font-weight:800}
+.row button.on{background:#facc15;color:#0f172a}
 #log{margin-top:20px;font-size:14px}
-#log div{padding:6px 0;border-top:1px solid #e2e8f0;overflow-wrap:anywhere}
+.logHead,.logRow,.undo{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0}
+.logRow{border-top:1px solid #e2e8f0}
+.logRow>span{min-width:0;overflow-wrap:anywhere}
+.logRow .pill{margin:0 2px}
+.logRow button{border:0;background:none;color:#64748b;min-width:44px;flex:none}
+.undo{background:#0f172a;color:#fff;border-radius:10px;padding:4px 6px 4px 14px;margin-bottom:8px}
+.undo button{background:none;border:0;color:#93c5fd;font-weight:700}

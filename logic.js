@@ -25,32 +25,54 @@
     return (boxes || []).filter(function(b){ var t = normCode(b.trackKey); return t.slice(-k.length) === k; });
   }
 
+  // เลขขนส่งมีแต่ตัวพิมพ์ใหญ่ ตัวเลข และขีด อย่างอื่นคืออ่านเพี้ยนหรือลิงก์
+  function isCleanCode(t){ return /^[A-Z0-9-]{8,30}$/.test(String(t).trim()); }
+  // บาร์โค้ดขาดทำให้เพี้ยน 1-2 ตัว: คืนกล่องเดียวที่ใกล้เคียง ถ้ามีกล่องอื่นใกล้พอกันไม่คืน (ผู้ใช้ต้องยืนยันเอง)
+  function findNear(boxes, text){
+    var k = normCode(text), best = null, d1 = 99, d2 = 99;
+    if(k.length < 10) return null;
+    (boxes || []).forEach(function(b){
+      var c = normCode(b.trackKey), n = 0;
+      if(c.length !== k.length) return;
+      for(var i = 0; i < c.length; i++) if(c[i] !== k[i]) n++;
+      if(n < d1){ d2 = d1; d1 = n; best = b; } else if(n < d2) d2 = n;
+    });
+    return d1 >= 1 && d1 <= 2 && d2 - d1 >= 2 ? best : null;
+  }
+  // เสนอกล่องเมื่อได้เลขเดิม 2 ครั้ง และไม่เสนอเลขที่เพิ่งกดว่าไม่ใช่
+  function createGuess(rejected){
+    var n = {};
+    return function(code){ if(!code || rejected[code]) return false; n[code] = (n[code] || 0) + 1; return n[code] >= 2; };
+  }
+
   // กันอ่านเพี้ยน: เลขเดิม 2 ครั้งถึงเชื่อ ; เลขที่ไม่อยู่ในรายการต้องอ่านซ้ำ 4 ครั้งก่อนบอกว่าไม่พบ
   function createVoter(needHit, needMiss, gapMs){
-    var seen = {};
+    var seen = {}, told = {};
     return {
       push: function(texts, isKnown, now){
         var i, k, miss = '';
         for(k in seen){ if(now - seen[k].at > gapMs) delete seen[k]; }
         for(i = 0; i < texts.length; i++){
           k = normCode(texts[i]);
-          if(k.length < 5) continue;
+          if(k.length < 5 || told[k]) continue;
           var s = seen[k] = seen[k] || { n: 0, at: 0 };
           s.n++; s.at = now;
           if(isKnown(k)){ if(s.n >= needHit) return { type: 'hit', code: k }; }
           // ลิงก์ใน QR หรือเลขอ่านเพี้ยน ไม่ใช่เลขขนส่ง อย่าเอามาบอกว่าไม่พบกล่อง
-          else if(s.n >= needMiss && /^[A-Z0-9-]{8,30}$/.test(k)) miss = miss || k;
+          else if(s.n >= needMiss && isCleanCode(texts[i])) miss = miss || k;
         }
         // เห็นกล่องที่รู้จักอยู่ด้วยแต่ยังไม่ครบ 2 ครั้ง รอก่อน อย่าเพิ่งบอกว่าไม่พบ
         for(k in seen){ if(isKnown(k)) return null; }
+        // บอกครั้งเดียวต่อเลข แล้วสแกนต่อ (มักเป็นสติกเกอร์ใบที่แปะทับ)
+        if(miss){ told[miss] = true; delete seen[miss]; }
         return miss ? { type: 'miss', code: miss } : null;
-      },
-      reset: function(){ seen = {}; }
+      }
     };
   }
 
   // สลับวิธีมองภาพทีละเฟรม: red = ปากกาแดง/ส้มหายไป, fold = เส้นปากกาดำหรือแสงสะท้อนที่พาดเฉียงหายไป, max = ปากกาน้ำเงิน/เขียวหายไป
-  var SCAN_MODES = ['red', 'fold', 'gray', 'max'];
+  // sharp = เหมือน fold แต่แก้หมึกบวม
+  var SCAN_MODES = ['red', 'fold', 'gray', 'sharp', 'max'], BANDS = 5, TILTS = 13;
   function toGray(px, mode){
     var n = px.length / 4, g = new Uint8ClampedArray(n);
     for(var i = 0, j = 0; i < n; i++, j += 4){
@@ -59,12 +81,12 @@
     return g;
   }
   // แท่งบาร์โค้ดยาวตลอดแนวตั้ง แต่รอยขีดพาดแค่บางแถว: เอาค่ากลางของ 15 แถวตามแนวเอียงต่าง ๆ มาเป็นแถวใหม่
-  function foldRows(g, w, h){
-    var BANDS = 5, ROWS = 15, TILTS = 13, S = 6, H = BANDS * TILTS * S, out = new Uint8ClampedArray(w * H * 4).fill(255), t = new Uint8Array(ROWS), row = 0;
+  function foldLines(g, w, h){
+    var ROWS = 15, t = new Uint8Array(ROWS), lines = [];
     for(var b = 0; b < BANDS; b++){
       var cy = h * (0.25 + 0.5 * b / (BANDS - 1));
-      for(var a = 0; a < TILTS; a++, row++){
-        var tilt = (a - 6) * 0.02;
+      for(var a = 0; a < TILTS; a++){
+        var tilt = (a - 6) * 0.02, line = new Uint8ClampedArray(w);
         for(var x = 0; x < w; x++){
           var m = 0;
           for(var k = 0; k < ROWS; k++){
@@ -74,16 +96,48 @@
             while(q > 0 && t[q - 1] > v){ t[q] = t[q - 1]; q--; }
             t[q] = v;
           }
-          var mid = m ? t[m >> 1] : 255;
-          for(var r = 0; r < S; r++){ var o = ((row * S + r) * w + x) * 4; out[o] = out[o + 1] = out[o + 2] = mid; }
+          line[x] = m ? t[m >> 1] : 255;
         }
+        lines.push(line);
       }
     }
-    return { data: out, width: w, height: H };
+    return lines;
+  }
+  // หมึกบวมจนช่องขาวแคบเกือบปิด: เร่งความต่างจากจุดรอบ ๆ ให้ช่องกลับมา
+  function sharpen(v){
+    var w = v.length, R = Math.max(3, Math.round(w / 200)), o = new Uint8ClampedArray(w);
+    for(var x = 0; x < w; x++){
+      var s = 0, n = 0;
+      for(var k = Math.max(0, x - R); k <= Math.min(w - 1, x + R); k++){ s += v[k]; n++; }
+      o[x] = v[x] + 2 * (v[x] - s / n);
+    }
+    return o;
+  }
+  function drawLines(lines, w){
+    var S = 6, out = new Uint8ClampedArray(w * lines.length * S * 4).fill(255);
+    lines.forEach(function(v, row){
+      for(var r = 0; r < S; r++) for(var x = 0; x < w; x++){ var o = ((row * S + r) * w + x) * 4; out[o] = out[o + 1] = out[o + 2] = v[x]; }
+    });
+    return { data: out, width: w, height: lines.length * S };
+  }
+  // แถบละ 1 แถว เลือกมุมเอียงที่แท่งคมที่สุด
+  function bestLines(g, w, h){
+    var all = foldLines(g, w, h), out = [];
+    for(var b = 0; b < BANDS; b++){
+      var best = null, top = -1;
+      for(var a = 0; a < TILTS; a++){
+        var v = all[b * TILTS + a], e = 0;
+        for(var x = 1; x < w; x++) e += Math.abs(v[x] - v[x - 1]);
+        if(e > top){ top = e; best = v; }
+      }
+      out.push(best);
+    }
+    return out;
   }
   function prepImage(img, mode){
-    var g = toGray(img.data, mode === 'fold' ? 'red' : mode), w = img.width, h = img.height;
-    if(mode === 'fold') return foldRows(g, w, h);
+    var g = toGray(img.data, mode === 'fold' || mode === 'sharp' ? 'red' : mode), w = img.width, h = img.height;
+    if(mode === 'fold') return drawLines(foldLines(g, w, h), w);
+    if(mode === 'sharp') return drawLines(foldLines(g, w, h).map(sharpen), w);
     var out = new Uint8ClampedArray(w * h * 4);
     for(var i = 0, o = 0; i < g.length; i++, o += 4){ out[o] = out[o + 1] = out[o + 2] = g[i]; out[o + 3] = 255; }
     return { data: out, width: w, height: h };
@@ -94,8 +148,13 @@
   function todayLog(log, now){ return (Array.isArray(log) ? log : []).filter(function(x){ return x && x.code && x.at && sameDay(x.at, now); }); }
   function addScan(log, code, ok, how, now){
     var k = normCode(code), list = todayLog(log, now), prev = list.filter(function(x){ return normCode(x.code) === k; })[0] || null;
-    var row = { code: code, ok: Boolean(ok), how: how, at: now, n: prev ? prev.n + 1 : 1 };
+    var row = { code: code, ok: Boolean(ok), how: how, at: now, dup: Boolean(prev) };
     return { prev: prev, log: [row].concat(list.filter(function(x){ return x !== prev; })) };
+  }
+  // เลิกทำ: ใส่แถวที่ลบคืน ยกเว้นเลขที่สแกนใหม่ไปแล้วระหว่างนั้น
+  function restoreLog(log, removed){
+    var have = {}; log.forEach(function(x){ have[normCode(x.code)] = true; });
+    return log.concat(removed.filter(function(x){ return !have[normCode(x.code)]; })).sort(function(a, b){ return b.at - a.at; });
   }
 
   function ageText(ms){
@@ -106,5 +165,5 @@
     return h < 24 ? h + ' ชั่วโมงที่แล้ว' : Math.floor(h / 24) + ' วันที่แล้ว';
   }
 
-  root.CountLogic = { normCode: normCode, parsePair: parsePair, findBox: findBox, findByTail: findByTail, createVoter: createVoter, SCAN_MODES: SCAN_MODES, prepImage: prepImage, todayLog: todayLog, addScan: addScan, ageText: ageText };
+  root.CountLogic = { normCode: normCode, parsePair: parsePair, findBox: findBox, findByTail: findByTail, createVoter: createVoter, SCAN_MODES: SCAN_MODES, prepImage: prepImage, toGray: toGray, bestLines: bestLines, isCleanCode: isCleanCode, findNear: findNear, createGuess: createGuess, restoreLog: restoreLog, todayLog: todayLog, addScan: addScan, ageText: ageText };
 })(typeof window !== 'undefined' ? window : globalThis);

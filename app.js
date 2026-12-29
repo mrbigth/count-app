@@ -1,8 +1,8 @@
 (function(){
   'use strict';
-  var VER = '0.2 (ทดสอบสแกน)', API_VER = 1, KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1';
+  var VER = '0.3 (ทดสอบสแกน)', API_VER = 1, KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
   var L = window.CountLogic, $ = function(id){ return document.getElementById(id); };
-  var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null };
+  var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0 };
 
   function readPair(){ try { var p = JSON.parse(localStorage.getItem(KEY) || 'null'); return p && L.parsePair('YHLCOUNT1|' + p.url + '|' + p.code); } catch(e){ return null; } }
   function readLog(){ try { return L.todayLog(JSON.parse(localStorage.getItem(LOG_KEY) || '[]'), Date.now()); } catch(e){ return []; } }
@@ -12,11 +12,13 @@
     var cam = Boolean(st.mode);
     $('vCam').classList.toggle('hide', !cam);
     $('vPair').classList.toggle('hide', cam || Boolean(st.pair));
-    $('vHome').classList.toggle('hide', cam || !st.pair);
+    $('vType').classList.toggle('hide', cam || !st.pair || !st.typing);
+    $('vHome').classList.toggle('hide', cam || !st.pair || st.typing);
     $('btnReload').classList.toggle('hide', !st.pair);
     $('btnReload').disabled = st.loading;
-    $('btnScan').disabled = !st.loadedAt;
-    $('btnScan').textContent = st.loadedAt ? '📷 สแกนกล่อง' : (st.loading ? 'กำลังโหลดรายการกล่อง…' : 'ยังไม่มีรายการกล่อง');
+    $('btnScan').disabled = !st.loadedAt || st.loading;
+    $('btnType').disabled = !st.loadedAt;
+    $('btnScan').textContent = st.loading ? 'กำลังโหลดรายการกล่อง…' : (st.loadedAt ? '📷 สแกนกล่อง' : 'ยังไม่มีรายการกล่อง');
     $('btnUnpair').classList.toggle('hide', !st.pair || cam);
     $('btnUnpair').textContent = st.unpairAsk ? 'กดอีกครั้งเพื่อยืนยัน' : 'เลิกจับคู่เครื่องนี้';
     $('age').textContent = st.loadedAt ? st.boxes.length + ' กล่อง • โหลด' + L.ageText(Date.now() - st.loadedAt) : '';
@@ -37,20 +39,23 @@
       .finally(function(){ clearTimeout(tm); });
   }
   function load(){
-    if(!st.pair || st.loading) return;
+    if(!st.pair || st.loading) return Promise.resolve(false);
     var t = Date.now(), pair = st.pair;
     st.loading = true; show(); status('กำลังโหลดรายการกล่อง… 0 วิ');
     var tick = setInterval(function(){ status('กำลังโหลดรายการกล่อง… ' + Math.round((Date.now() - t) / 1000) + ' วิ'); }, 1000);
-    call('count_m_boxes').then(function(r){
-      if(pair !== st.pair) return;
+    return call('count_m_boxes').then(function(r){
+      if(pair !== st.pair) return false;
       st.boxes = r.boxes || []; st.loadedAt = Date.now();
       status(r.apiVer !== API_VER ? '⚠️ แอปกับ Apps Script คนละเวอร์ชัน ปิดแล้วเปิดแอปใหม่' : '✅ โหลดแล้ว ' + st.boxes.length + ' กล่อง (' + ((Date.now() - t) / 1000).toFixed(1) + ' วิ)', r.apiVer !== API_VER ? 'warn' : 'ok');
-    }).catch(function(e){ if(pair === st.pair) status('❌ ' + e.message, 'err'); })
+      return true;
+    }).catch(function(e){ if(pair === st.pair) status('❌ ' + e.message, 'err'); return false; })
       .finally(function(){ clearInterval(tick); st.loading = false; show(); });
   }
 
   // ===== กล้อง =====
-  // เจอ = ติ๊ดสูง 1 ครั้ง, ซ้ำ = ติ๊ดกลาง 3 ครั้ง, ไม่พบ = เสียงต่ำ 2 ครั้ง
+  // iPhone เล่นเสียงได้เฉพาะเสียงที่เปิดจากการแตะ
+  function initAudio(){ try { st.audio = st.audio || new (window.AudioContext || window.webkitAudioContext)(); st.audio.resume(); } catch(e){} }
+  // เจอ = ติ๊ดสูง 1 ครั้ง, ซ้ำหรือต้องยืนยัน = ติ๊ดกลาง 3 ครั้ง, ไม่พบ = เสียงต่ำ 2 ครั้ง
   function beep(kind){
     var a = st.audio; if(!a) return;
     try {
@@ -84,10 +89,10 @@
   }
   function startCam(mode){
     if(st.mode) return;
-    // iPhone เล่นเสียงได้เฉพาะเสียงที่เปิดจากการแตะ
-    try { st.audio = st.audio || new (window.AudioContext || window.webkitAudioContext)(); st.audio.resume(); } catch(e){}
+    initAudio();
     var run = ++st.run;
-    st.mode = mode; status(''); $('cam').className = mode === 'pair' ? 'sq' : ''; $('camMsg').textContent = 'กำลังเปิดกล้อง…'; $('zoomRow').classList.add('hide'); show();
+    st.mode = mode; status(''); $('cam').className = mode === 'pair' ? 'sq' : ''; $('camMsg').textContent = 'กำลังเปิดกล้อง…'; $('zoomRow').classList.add('hide'); $('btnTorch').classList.add('hide'); $('btnTorch').classList.remove('on');
+    $('btnCamType').classList.toggle('hide', mode === 'pair'); st.missed = ''; if(mode === 'scan') startWorker(); show();
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ stopCam(); status('❌ เบราว์เซอร์นี้เปิดกล้องไม่ได้ ต้องเปิดผ่านลิงก์ https', 'err'); return; }
     navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } })
       .then(function(s){
@@ -103,6 +108,13 @@
   }
   function setupZoom(track){
     var c = track && track.getCapabilities ? track.getCapabilities() : {};
+    if(c.torch){
+      $('btnTorch').classList.remove('hide');
+      $('btnTorch').onclick = function(){
+        var on = !$('btnTorch').classList.contains('on');
+        track.applyConstraints({ advanced: [{ torch: on }] }).then(function(){ $('btnTorch').classList.toggle('on', on); }, function(){ $('btnTorch').classList.add('hide'); });
+      };
+    }
     if(!c.zoom || !(c.zoom.max > c.zoom.min)) return;
     $('zoomRow').classList.remove('hide');
     $('zoomRow').onclick = function(ev){
@@ -126,22 +138,55 @@
     cx.drawImage(v, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
     return cx.getImageData(0, 0, cv.width, cv.height);
   }
+  // เทียบกับรายการกล่องในอีกเธรด ถ้าเครื่องเปิดไม่ได้ก็แค่ไม่มีการเสนอกล่อง
+  function startWorker(){
+    st.busy = false;
+    try {
+      if(!st.worker){
+        st.worker = new Worker('match-worker.js?v=3');
+        st.worker.onmessage = function(ev){ st.busy = false; if(ev.data.run === st.run && st.mode === 'scan') suggest(ev.data.code); };
+        st.worker.onerror = function(){ st.worker = null; st.busy = true; };
+      }
+      st.worker.postMessage({ codes: st.boxes.map(function(b){ return L.normCode(b.trackKey); }) });
+    } catch(e){ st.worker = null; }
+    st.guess = L.createGuess(st.rejected);
+  }
+  function suggest(code){
+    if(!st.guess(code)) return false;
+    var box = L.findBox(st.boxes, code); if(!box) return false;
+    beep('dup'); stopCam();
+    $('result').innerHTML = '<div class="card dup"><b>น่าจะเป็นกล่องนี้ ใช่ไหม</b><div class="muted">บาร์โค้ดอ่านได้ไม่ครบ เทียบเลขกับบนป้ายก่อนกด</div>' + boxInfo(box)
+      + '<button class="big pri" data-yes="' + esc(box.trackKey) + '">ใช่ กล่องนี้</button><button class="big" data-no="' + esc(code) + '">ไม่ใช่ สแกนต่อ</button></div>';
+    window.scrollTo(0, 0);
+    return true;
+  }
   function loop(run, mode){
     var voter = L.createVoter(2, 4, 2500), frame = 0, known = function(k){ return Boolean(L.findBox(st.boxes, k)); };
-    var opt = mode === 'pair' ? { formats: ['QRCode'], maxNumberOfSymbols: 1 } : { formats: ['Code128', 'Code39', 'Code93', 'ITF', 'Codabar', 'QRCode'], tryHarder: true, maxNumberOfSymbols: 4 };
+    var opt = mode === 'pair' ? { formats: ['QRCode'], maxNumberOfSymbols: 1 } : { formats: ['Code128', 'Code39', 'Code93', 'ITF', 'Codabar', 'QRCode'], tryHarder: true, maxNumberOfSymbols: 8, returnErrors: true };
     var step = function(){
       if(run !== st.run) return;
       var img = grab();
       if(!img){ setTimeout(step, 100); return; }
       if(mode === 'scan'){
+        var waited = Date.now() - st.t0;
+        if(waited > 2500 && st.worker && !st.busy){ st.busy = true; var px = new Uint8ClampedArray(img.data); st.worker.postMessage({ run: run, data: px, width: img.width, height: img.height }, [px.buffer]); }
         img = L.prepImage(img, L.SCAN_MODES[frame++ % L.SCAN_MODES.length]);
-        if(Date.now() - st.t0 > 5000) $('camMsg').textContent = 'ยังไม่ติด: ส่องบาร์โค้ดอีกอันบนป้าย ขยับหลบแสงสะท้อน หรือปิดกล้องแล้วพิมพ์เลขท้าย';
+        if(waited > 7000 && !st.missed) $('camMsg').textContent = 'ยังไม่ติด: ส่องบาร์โค้ดอีกอันบนป้าย หรือกด ⌨️ พิมพ์เลขแทน';
       }
       ZXingWASM.readBarcodes(img, opt).then(function(rs){
         if(run !== st.run) return;
         var texts = rs.filter(function(r){ return r.isValid !== false && r.text; }).map(function(r){ return r.text; });
         if(mode === 'pair'){ if(texts.length && onPair(texts[0])) return; }
-        else { var v = voter.push(texts, known, Date.now()); if(v && onCode(v)) return; }
+        else {
+          var v = voter.push(texts, known, Date.now());
+          if(v && onCode(v)) return;
+          // อ่านเพี้ยนหรือเลขตรวจสอบไม่ผ่าน แต่ใกล้กล่องเดียวในรายการมาก
+          for(var i = 0; i < rs.length; i++){
+            if(!rs[i].text || (rs[i].isValid !== false && L.isCleanCode(rs[i].text))) continue;
+            var near = L.findNear(st.boxes, rs[i].text);
+            if(near && suggest(L.normCode(near.trackKey))) return;
+          }
+        }
         setTimeout(step, 40);
       }, function(){ if(run === st.run) setTimeout(step, 200); });
     };
@@ -156,52 +201,108 @@
     return true;
   }
   function onCode(v){
-    var secs = ((Date.now() - st.t0) / 1000).toFixed(1), box = v.type === 'hit' ? L.findBox(st.boxes, v.code) : null;
-    var run = st.run;
-    var prev = addLog(v.code, box, 'สแกน ' + secs + ' วิ'), kind = !box ? 'miss' : (prev ? 'dup' : 'hit');
-    $('cam').className = kind; $('camMsg').textContent = (kind === 'miss' ? '❌ ไม่อยู่ในรายการ ' : (kind === 'dup' ? '⚠️ สแกนซ้ำ ' : '✅ ')) + v.code;
+    // ไม่อยู่ในรายการ มักเป็นสติกเกอร์ใบอื่น เตือนแล้วสแกนต่อ
+    if(v.type === 'miss'){
+      st.missed = v.code; beep('miss'); addLog(v.code, null, 'สแกน');
+      $('cam').className = 'miss'; $('camMsg').textContent = '❌ ' + v.code + ' ไม่อยู่ในรายการ ส่องบาร์โค้ดอื่นต่อได้เลย';
+      var mine = st.run; setTimeout(function(){ if(mine === st.run) $('cam').className = ''; }, 900);
+      return false;
+    }
+    var box = L.findBox(st.boxes, v.code), prev = addLog(v.code, box, 'สแกน'), kind = prev ? 'dup' : 'hit', run = st.run;
+    $('cam').className = kind; $('camMsg').textContent = (prev ? '⚠️ สแกนซ้ำ ' : '✅ ') + v.code;
     beep(kind);
-    setTimeout(function(){ if(run !== st.run) return; stopCam(); result(v.code, box, prev); }, kind === 'dup' ? 1000 : 600);
+    setTimeout(function(){ if(run !== st.run) return; stopCam(); result(v.code, box, prev); }, prev ? 1000 : 600);
     return true;
   }
+  function saveLog(){ try { localStorage.setItem(LOG_KEY, JSON.stringify(st.log)); } catch(e){} renderLog(); }
   function addLog(code, box, how){
     var r = L.addScan(st.log, code, box, how, Date.now());
-    st.log = r.log;
-    try { localStorage.setItem(LOG_KEY, JSON.stringify(st.log)); } catch(e){}
-    renderLog(); return r.prev;
+    st.log = r.log; saveLog(); return r.prev;
   }
   function renderLog(){
-    if(!st.log.length){ $('log').innerHTML = ''; return; }
-    var hit = st.log.filter(function(x){ return x.ok; }).length, miss = st.log.length - hit, dup = st.log.reduce(function(s, x){ return s + x.n - 1; }, 0);
-    $('log').innerHTML = '<b>วันนี้เจอ ' + hit + ' กล่อง' + (dup ? ' • ซ้ำ ' + dup + ' ครั้ง' : '') + (miss ? ' • ไม่อยู่ในรายการ ' + miss : '') + '</b>' + st.log.slice(0, 30).map(function(x){ return '<div>' + (x.ok ? '✅ ' : '❌ ') + esc(x.code) + (x.n > 1 ? ' <span class="pill warn">ซ้ำ ×' + Number(x.n) + '</span>' : '') + ' <span class="muted">' + esc(x.how) + '</span></div>'; }).join('');
+    var hit = st.log.filter(function(x){ return x.ok; }).length, miss = st.log.length - hit;
+    $('log').innerHTML = (st.undo ? '<div class="undo"><span>ลบแล้ว ' + st.undo.length + ' เลข</span><button data-undo="1">เลิกทำ</button></div>' : '')
+      + (st.log.length ? '<div class="logHead"><b>วันนี้เจอ ' + hit + ' กล่อง' + (miss ? ' • ไม่อยู่ในรายการ ' + miss : '') + '</b><button data-clear="1">' + (st.clearAsk ? 'ยืนยันล้าง?' : 'ล้างทั้งหมด') + '</button></div>' : '')
+      + st.log.map(function(x){ return '<div class="logRow"><span>' + (x.ok ? '✅ ' : '❌ ') + tail4(x.code) + (x.dup || x.n > 1 ? ' <span class="pill warn">ซ้ำ</span>' : '') + ' <span class="muted">' + esc(String(x.how).replace(/ [\d.]+ วิ$/, '')) + '</span></span><button data-del="' + esc(x.code) + '" aria-label="ลบ ' + esc(x.code) + '">✕</button></div>'; }).join('');
+  }
+  function removeLog(rows){
+    st.undo = rows; st.clearAsk = false;
+    st.log = st.log.filter(function(x){ return rows.indexOf(x) < 0; });
+    clearTimeout(st.undoTm); st.undoTm = setTimeout(function(){ st.undo = null; renderLog(); }, 5000);
+    saveLog();
+  }
+  function tail4(code){ var c = String(code); return esc(c.slice(0, -4)) + '<b class="tail">' + esc(c.slice(-4)) + '</b>'; }
+  function boxInfo(box){
+    return '<div class="code">' + tail4(box.trackCn) + '</div><div class="muted">' + esc((box.bills || []).join(', ')) + '</div>'
+      + '<span class="pill">' + Number(box.skus) + ' SKU • ' + Number(box.qty) + ' ชิ้น</span><span class="pill">' + (box.isTvs ? 'TVS' : 'ลูกค้า') + '</span>'
+      + (box.multi ? '<span class="pill warn">บิลนี้มี ' + Number(box.multi) + ' กล่อง</span>' : '') + (box.arrived ? '' : '<span class="pill warn">ยังไม่ขึ้นว่าถึงไทย</span>');
   }
   function result(code, box, prev){
-    $('result').innerHTML = (prev && box ? '<div class="card dup"><b>⚠️ กล่องนี้สแกนไปแล้ววันนี้</b><div class="muted">ครั้งล่าสุด ' + esc(L.ageText(Date.now() - prev.at)) + ' • รวมครั้งนี้ ' + (Number(prev.n) + 1) + ' ครั้ง</div></div>' : '') + (box
-      ? '<div class="card hit"><div class="code">' + esc(box.trackCn) + '</div><div class="muted">' + esc((box.bills || []).join(', ')) + '</div>'
-        + '<span class="pill">' + Number(box.skus) + ' SKU • ' + Number(box.qty) + ' ชิ้น</span><span class="pill">' + (box.isTvs ? 'TVS' : 'ลูกค้า') + '</span>'
-        + (box.multi ? '<span class="pill warn">บิลนี้มี ' + Number(box.multi) + ' กล่อง</span>' : '') + (box.arrived ? '' : '<span class="pill warn">ยังไม่ขึ้นว่าถึงไทย</span>') + '</div>'
-      : '<div class="card miss"><b>เลขนี้ไม่ใช่กล่องในรายการ</b><div class="code">' + esc(code) + '</div><div class="muted">ลองสแกนสติกเกอร์ใบอื่นบนกล่อง หรือกดโหลดใหม่ถ้าเพิ่งเพิ่มบิลที่คอม</div></div>');
+    $('result').innerHTML = box
+      ? (prev ? '<div class="card dup"><b>⚠️ กล่องนี้สแกนแล้ว</b></div>' : '') + '<div class="card hit">' + boxInfo(box) + '</div>'
+      : '<div class="card miss"><b>เลขนี้ไม่ใช่กล่องในรายการ</b><div class="code">' + tail4(code) + '</div><div class="muted">ลองสแกนสติกเกอร์ใบอื่นบนกล่อง หรือกดโหลดใหม่ถ้าเพิ่งเพิ่มบิลที่คอม</div></div>';
+    window.scrollTo(0, 0);
+  }
+  // เปิดกล่องจากการยืนยันหรือพิมพ์เลข
+  function openBox(key, how){
+    var box = L.findBox(st.boxes, key); if(!box) return;
+    var prev = addLog(box.trackCn, box, how);
+    beep(prev ? 'dup' : 'hit'); result(box.trackCn, box, prev);
+  }
+
+  // ===== พิมพ์เลขท้าย 4 ตัว =====
+  function openType(){ if(st.mode) stopCam(); $('result').innerHTML = ''; st.typing = true; $('tail').value = ''; setAbc(false); show(); renderType(); $('tail').focus(); }
+  function closeType(){ st.typing = false; $('tail').blur(); show(); window.scrollTo(0, 0); }
+  function setAbc(on){ st.abc = on; $('tail').setAttribute('inputmode', on ? 'text' : 'numeric'); $('btnAbc').textContent = on ? '123' : 'ABC'; }
+  function renderType(){
+    var q = L.normCode($('tail').value).slice(0, 4), hits = L.findByTail(st.boxes, q), cells = '';
+    for(var i = 0; i < 4; i++) cells += '<span class="' + (i === Math.min(q.length, 3) ? 'on' : '') + '">' + esc(q[i] || '') + '</span>';
+    $('cells').innerHTML = cells;
+    $('tailMsg').textContent = q.length < 4 ? (q.length ? 'อีก ' + (4 - q.length) + ' ตัว' : 'ดูเลขยาวใต้บาร์โค้ดบนป้ายจีน') : (!hits.length ? 'ไม่มีกล่องที่ลงท้าย ' + q + ' ตรวจเลขอีกครั้ง หรือกดโหลดใหม่' : (hits.length === 1 ? 'พบ 1 กล่อง เทียบเลขเต็มกับบนป้าย' : '⚠️ มี ' + hits.length + ' กล่องที่ลงท้ายเหมือนกัน ดูเลขเต็มบนป้าย'));
+    $('tailList').innerHTML = hits.map(function(b){ return '<div class="card">' + boxInfo(b) + '<button class="big pri" data-pick="' + esc(b.trackKey) + '">ใช่ กล่องนี้</button></div>'; }).join('');
   }
 
   $('btnPair').onclick = function(){ startCam('pair'); };
-  $('btnScan').onclick = function(){ $('result').innerHTML = ''; startCam('scan'); };
-  $('btnStop').onclick = stopCam;
+  $('btnScan').onclick = function(){
+    $('result').innerHTML = ''; st.rejected = {}; initAudio();
+    if(Date.now() - st.loadedAt < STALE_MS){ startCam('scan'); return; }
+    // รายการเก่าเกิน 30 นาที โหลดก่อน กันบอกผิดว่าไม่อยู่ในรายการ
+    load().then(function(ok){
+      if(!st.pair || st.typing || st.mode || document.hidden) return;
+      startCam('scan');
+      if(!ok) status('⚠️ โหลดรายการใหม่ไม่ได้ กำลังใช้รายการเดิม', 'warn');
+    });
+  };
+  $('btnStop').onclick = function(){ var m = st.mode === 'scan' ? st.missed : ''; stopCam(); if(m) result(m, null); };
+  $('btnType').onclick = openType;
+  $('btnCamType').onclick = openType;
+  $('btnTypeBack').onclick = closeType;
+  $('btnAbc').onclick = function(){ setAbc(!st.abc); $('tail').blur(); $('tail').focus(); };
+  $('result').onclick = function(ev){
+    var b = ev.target.closest('button'); if(!b) return;
+    if(b.dataset.yes) openBox(b.dataset.yes, 'ยืนยันเอง');
+    if(b.dataset.no){ st.rejected[b.dataset.no] = true; $('result').innerHTML = ''; startCam('scan'); }
+  };
+  $('log').onclick = function(ev){
+    var b = ev.target.closest('button'); if(!b) return;
+    if(b.dataset.del) removeLog(st.log.filter(function(x){ return x.code === b.dataset.del; }));
+    else if(b.dataset.undo){ st.log = L.restoreLog(st.log, st.undo || []); st.undo = null; saveLog(); }
+    else if(b.dataset.clear){
+      if(st.clearAsk){ removeLog(st.log.slice()); return; }
+      st.clearAsk = true; renderLog(); setTimeout(function(){ st.clearAsk = false; renderLog(); }, 4000);
+    }
+  };
   $('btnReload').onclick = load;
   $('btnUnpair').onclick = function(){
     if(!st.unpairAsk){ st.unpairAsk = true; show(); setTimeout(function(){ st.unpairAsk = false; show(); }, 4000); return; }
     try { localStorage.removeItem(KEY); localStorage.removeItem(LOG_KEY); } catch(e){}
-    st.pair = null; st.boxes = []; st.loadedAt = 0; st.log = []; st.unpairAsk = false;
+    st.pair = null; st.boxes = []; st.loadedAt = 0; st.log = []; st.undo = null; st.typing = false; st.unpairAsk = false;
     $('result').innerHTML = ''; $('tail').value = ''; $('tailList').innerHTML = ''; renderLog(); status(''); show();
   };
-  $('tail').oninput = function(){
-    var q = $('tail').value, hits = L.findByTail(st.boxes, q);
-    $('tailList').innerHTML = L.normCode(q).length < 4 ? '' : (hits.length ? hits.slice(0, 10).map(function(b){ return '<button data-pick="' + esc(b.trackKey) + '"><b>' + esc(b.trackCn) + '</b><br><span class="muted">' + esc((b.bills || []).join(', ')) + '</span></button>'; }).join('') : '<p class="muted">ไม่มีกล่องที่ลงท้ายด้วยเลขนี้</p>');
-  };
+  $('tail').oninput = renderType;
   $('tailList').onclick = function(ev){
     var b = ev.target.closest('[data-pick]'); if(!b) return;
-    var box = L.findBox(st.boxes, b.dataset.pick); if(!box) return;
-    result(box.trackCn, box, addLog(box.trackCn, box, 'พิมพ์เลขท้าย'));
-    $('tail').value = ''; $('tailList').innerHTML = ''; $('tail').blur(); window.scrollTo(0, 0);
+    closeType(); openBox(b.dataset.pick, 'พิมพ์เลข');
   };
   // พับแอประหว่างสแกน iPhone จะหยุดกล้อง ปิดให้เรียบร้อยแล้วให้กดเปิดใหม่
   document.addEventListener('visibilitychange', function(){ if(document.hidden && st.mode) stopCam(); else show(); });

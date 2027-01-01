@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  var VER = '0.4.4', API_VER = 3, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
+  var VER = '0.4.5', API_VER = 3, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
   var L = window.CountLogic, $ = function(id){ return document.getElementById(id); };
   var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', holdMsg: 0, worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0,
     drafts: readDrafts(), dev: readDev(), saved: {}, box: null, edit: null, open: '', back: null, backTm: 0, sum: false, clash: null, view: null, imgBad: {}, sending: false, skipPop: 0 };
@@ -376,6 +376,16 @@
     if(st.box.multi) return 'กล่องนี้ ' + c.g + (c.i ? ' • เสีย ' + c.i : '');
     return 'รับ ' + c.g + '/' + it.q + ' ' + u + (r.t === 'short' ? ' • ขาด ' + r.n : (r.t === 'dmg' ? ' • เสีย ' + r.n : (r.t === 'self' ? ' • 🎁 ใช้เอง ' + r.n : (r.t === 'over' ? ' • เกิน ' + r.n : ''))));
   }
+  function miniQtyHtml(it, r){
+    var c = L.toCount(r, it.q), u = it.p > 1 ? ' ชุด' : '';
+    if(st.box.multi) return '<span>กล่องนี้ ' + c.g + u + '</span>' + (c.i ? '<span class="mq-sub dmg">เสีย ' + c.i + '</span>' : '');
+    var main = 'รับ ' + c.g + '/' + it.q + u, sub = '';
+    if(r.t === 'short') sub = '<span class="mq-sub short">ขาด ' + r.n + '</span>';
+    else if(r.t === 'dmg') sub = '<span class="mq-sub dmg">เสีย ' + r.n + '</span>';
+    else if(r.t === 'self') sub = '<span class="mq-sub self">🎁 ใช้เอง ' + r.n + '</span>';
+    else if(r.t === 'over') sub = '<span class="mq-sub over">เกิน ' + r.n + '</span>';
+    return '<span>' + main + '</span>' + sub;
+  }
   function imgHtml(it, big){
     var full = L.imgFull(it.u), bad = st.imgBad, list = (big ? [full, it.u] : [it.u, full]).filter(function(u){ return u && !bad[u]; });
     return list.length ? '<img src="' + esc(list[0]) + '" alt="" data-h="' + it.h + '" data-big="' + (big ? 1 : '') + '" referrerpolicy="no-referrer"' + (big ? '' : ' loading="lazy"') + '>' : '<span>' + (it.u ? 'รูปไม่ขึ้น' : 'ไม่มีรูป') + '</span>';
@@ -412,21 +422,38 @@
       + (r ? '<button class="unchk" data-act="clear">ยกเลิกเช็ก (ตอนนี้ ' + esc(rowText(it, r)) + ')</button>' : '');
   }
   function itemCard(it){ return '<div class="item" data-h="' + it.h + '"><div class="top"><button class="pic" data-view="' + it.h + '" aria-label="ดูรูปใหญ่">' + imgHtml(it) + '</button><div class="inf">' + info(it) + '</div></div>' + actions(it) + '</div>'; }
-  function miniRow(it, r){ return '<button class="mini' + (r.t === 'ok' ? '' : (r.t === 'self' ? ' self' : ' odd')) + '" data-mini="' + it.h + '"><span class="mpic">' + imgHtml(it) + '</span><span class="mtx"><b>' + (r.t === 'ok' ? '✅ ' : (r.t === 'self' ? '🎁 ' : '⚠️ ')) + esc(L.yhlNo(it.sku) || it.sku || 'ไม่มี SKU') + '</b><span class="muted">' + esc(cnText(it)) + '</span></span><span class="mq">' + esc(rowText(it, r)) + '</span></button>'; }
+  function miniRow(it, r){ return '<button class="mini' + (r.t === 'ok' ? '' : (r.t === 'self' ? ' self' : ' odd')) + '" data-mini="' + it.h + '"><span class="mpic">' + imgHtml(it) + '</span><span class="mtx"><b>' + (r.t === 'ok' ? '✅ ' : (r.t === 'self' ? '🎁 ' : '⚠️ ')) + esc(L.yhlNo(it.sku) || it.sku || 'ไม่มี SKU') + '</b><span class="muted">' + esc(cnText(it)) + '</span></span><span class="mq">' + miniQtyHtml(it, r) + '</span></button>'; }
   function renderItems(){
     var box = st.box; if(!box) return;
-    var d = draftOf(box), items = box.items, pg = L.progress(items, d.rows), size = {}, told = {}, left = '', done = '';
+    var d = draftOf(box), items = box.items, pg = L.progress(items, d.rows), size = {}, told = {}, left = '', doneOdd = '', doneOk = '';
+    var cs = { short: 0, dmg: 0, self: 0, over: 0 };
     items.forEach(function(it){ if(it.g) size[it.g] = (size[it.g] || 0) + 1; });
     items.forEach(function(it){
       var r = L.rowOf(d.rows, it);
-      if(r){ done += st.open === it.h ? itemCard(it) : miniRow(it, r); return; }
+      if(r){
+        var html = st.open === it.h ? itemCard(it) : miniRow(it, r);
+        if(r.t !== 'ok'){
+          doneOdd += html;
+          if(box.multi){ if(L.toCount(r, it.q).i > 0) cs.dmg++; }
+          else if(cs.hasOwnProperty(r.t)) cs[r.t]++;
+        } else {
+          doneOk += html;
+        }
+        return;
+      }
       if(it.g && size[it.g] > 1 && !told[it.g]){ told[it.g] = true; left += '<div class="grp">⚠️ สินค้านี้มี ' + size[it.g] + ' ลายคล้ายกัน ดูลายให้ตรงก่อนกด</div>'; }
       left += itemCard(it);
     });
+    var done = doneOdd + doneOk;
+    var pills = '';
+    if(cs.short) pills += '<span class="mq-sub short">ขาด ' + cs.short + '</span>';
+    if(cs.dmg) pills += '<span class="mq-sub dmg">เสีย ' + cs.dmg + '</span>';
+    if(cs.self) pills += '<span class="mq-sub self">🎁 ใช้เอง ' + cs.self + '</span>';
+    if(cs.over) pills += '<span class="mq-sub over">เกิน ' + cs.over + '</span>';
     $('boxHead').innerHTML = '<div class="code">' + tail4(box.trackCn) + '</div><div class="muted">' + esc((box.bills || []).join(', ')) + ' • ' + (box.isTvs ? 'TVS' : 'ลูกค้า') + '</div>'
       + (box.multi ? '<div class="grp">📦 บิลนี้แบ่งมา ' + Number(box.multi) + ' กล่อง ใส่เฉพาะของที่เจอในกล่องนี้</div>' : '');
     $('prog').textContent = 'เช็กแล้ว ' + pg.done + '/' + pg.total;
-    $('items').innerHTML = left + (done ? '<div class="doneHead">เช็กแล้ว ' + pg.done + ' รายการ (แตะเพื่อแก้)</div>' + done : '');
+    $('items').innerHTML = left + (done ? '<div class="doneHead"><span>เช็กแล้ว ' + pg.done + ' รายการ' + (pills ? '' : ' (แตะเพื่อแก้)') + '</span>' + pills + '</div>' + done : '');
     renderBar();
   }
   function renderBar(){
@@ -485,7 +512,7 @@
   // แถวล่างตอนใส่จำนวน: ซ่อน ◀ ▶ จนกว่าจะบันทึกหรือยกเลิก ; แถวที่บันทึกไม่ครบไว้แล้วมีปุ่มแก้เป็นครบ
   function viewEdit(it, e, odd){
     var kinds = st.box.multi ? '<button data-v="none">ไม่มีในกล่องนี้</button>' : ['short', 'dmg', 'self', 'over'].map(function(k){ return '<button data-v="' + k + '"' + (e.row.t === k ? ' class="' + (k === 'self' ? 'sel-self' : 'sel') + '" aria-pressed="true"' : '') + '>' + oddName(k) + '</button>'; }).join('');
-    return '<div class="acts kinds">' + kinds + (odd ? '<button class="full" data-v="ok">ครบแล้ว</button>' : '') + '</div>' + editSteps(it, e)
+    return '<div class="acts kinds">' + kinds + (odd ? '<button class="full" data-v="ok">✓ ครบ</button>' : '') + '</div>' + editSteps(it, e)
       + '<div class="acts save"><button data-v="cancel">ยกเลิก</button><button class="pri" data-v="save">บันทึก แล้วไปต่อ ▶</button></div>';
   }
   // ไปรายการถัดไปที่ยังไม่เช็ก ; ครบหมดแล้ว = กลับหน้ารายการ

@@ -162,19 +162,19 @@
   }
 
   // ===== ยอดนับ 1 แถว =====
-  // t: ok ครบ, short ขาด n, dmg เสีย n, over เกิน n, found เจอ n + เสีย d (บิลหลายกล่อง) ; o = จำนวนสั่งตอนที่นับ
+  // t: ok ครบ, short ขาด n, dmg เสีย n, over เกิน n, found เจอ n + เสีย d หรือใช้เอง s (บิลหลายกล่อง มีได้อย่างเดียว) ; o = จำนวนสั่งตอนที่นับ
   function toCount(row, q){
     var n = Number(row.n) || 0, d = Number(row.d) || 0;
     if(row.t === 'short') return { g: q - n, i: n, d: 0 };
     if(row.t === 'dmg') return { g: q - n, i: n, d: 1 };
     if(row.t === 'self') return { g: q - n, i: n, d: 2 };
     if(row.t === 'over') return { g: q + n, i: 0, d: 0 };
-    if(row.t === 'found') return { g: n, i: d, d: d > 0 ? 1 : 0 };
+    if(row.t === 'found'){ var s = Number(row.s) || 0; return s > 0 ? { g: n, i: s, d: 2 } : { g: n, i: d, d: d > 0 ? 1 : 0 }; }
     return { g: q, i: 0, d: 0 };
   }
   function fromCount(g, i, d, q, multi){
     if(g === q && !i) return { t: 'ok', n: 0, d: 0, o: q };
-    if(multi) return { t: 'found', n: g, d: d ? i : 0, o: q };
+    if(multi) return d === 2 ? { t: 'found', n: g, d: 0, s: i, o: q } : { t: 'found', n: g, d: d ? i : 0, o: q };
     if(g > q) return { t: 'over', n: g - q, d: 0, o: q };
     if(d === 2) return { t: 'self', n: i, d: 0, o: q };
     return { t: d ? 'dmg' : 'short', n: d ? i : q - g, d: 0, o: q };
@@ -185,7 +185,7 @@
     var r = { t: row.t, n: 0, d: 0, o: q };
     if(row.t === 'short' || row.t === 'dmg' || row.t === 'self') r.n = lim(row.n, 1, q);
     if(row.t === 'over') r.n = lim(row.n, 1, 9999);
-    if(row.t === 'found'){ r.n = lim(row.n, 0, 9999); r.d = lim(row.d, 0, 9999); }
+    if(row.t === 'found'){ r.n = lim(row.n, 0, 9999); r.d = lim(row.d, 0, 9999); if(Number(row.s) > 0){ r.s = lim(row.s, 0, 9999); r.d = 0; } }
     return r;
   }
   // จำนวนสั่งเปลี่ยนไปจากตอนนับ = ต้องเช็กแถวนั้นใหม่

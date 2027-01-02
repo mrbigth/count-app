@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  var VER = '0.4.5', API_VER = 3, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
+  var VER = '0.4.6', API_VER = 3, DRAFT_KEY = 'yhl_count_draft_v1', DEV_KEY = 'yhl_count_dev_v1', KEY = 'yhl_count_pair_v1', LOG_KEY = 'yhl_count_log_v1', STALE_MS = 1800000;
   var L = window.CountLogic, $ = function(id){ return document.getElementById(id); };
   var st = { pair: readPair(), boxes: [], loadedAt: 0, loading: false, mode: '', stream: null, run: 0, t0: 0, log: readLog(), unpairAsk: false, audio: null, zxReady: null, typing: false, abc: false, guess: null, rejected: {}, missed: '', holdMsg: 0, worker: null, busy: false, clearAsk: false, undo: null, undoTm: 0,
     drafts: readDrafts(), dev: readDev(), saved: {}, box: null, edit: null, open: '', back: null, backTm: 0, sum: false, clash: null, view: null, imgBad: {}, sending: false, skipPop: 0 };
@@ -373,12 +373,12 @@
   function sameYhl(it){ var n = L.yhlNo(it.sku); return n ? st.box.items.filter(function(x){ return L.yhlNo(x.sku) === n; }).length : 0; }
   function rowText(it, r){
     var c = L.toCount(r, it.q), u = unit(it);
-    if(st.box.multi) return 'กล่องนี้ ' + c.g + (c.i ? ' • เสีย ' + c.i : '');
+    if(st.box.multi) return 'กล่องนี้ ' + c.g + (c.i ? (c.d === 2 ? ' • 🎁 ใช้เอง ' : ' • เสีย ') + c.i : '');
     return 'รับ ' + c.g + '/' + it.q + ' ' + u + (r.t === 'short' ? ' • ขาด ' + r.n : (r.t === 'dmg' ? ' • เสีย ' + r.n : (r.t === 'self' ? ' • 🎁 ใช้เอง ' + r.n : (r.t === 'over' ? ' • เกิน ' + r.n : ''))));
   }
   function miniQtyHtml(it, r){
     var c = L.toCount(r, it.q), u = it.p > 1 ? ' ชุด' : '';
-    if(st.box.multi) return '<span>กล่องนี้ ' + c.g + u + '</span>' + (c.i ? '<span class="mq-sub dmg">เสีย ' + c.i + '</span>' : '');
+    if(st.box.multi) return '<span>กล่องนี้ ' + c.g + u + '</span>' + (c.i ? (c.d === 2 ? '<span class="mq-sub self">🎁 ใช้เอง ' : '<span class="mq-sub dmg">เสีย ') + c.i + '</span>' : '');
     var main = 'รับ ' + c.g + '/' + it.q + u, sub = '';
     if(r.t === 'short') sub = '<span class="mq-sub short">ขาด ' + r.n + '</span>';
     else if(r.t === 'dmg') sub = '<span class="mq-sub dmg">เสีย ' + r.n + '</span>';
@@ -410,7 +410,7 @@
   function editText(it){ var c = L.toCount(L.clampRow(st.edit.row, it.q), it.q); return st.box.multi ? 'เจอในกล่องนี้ ' + (c.g + c.i) + ' ' + unit(it) : 'รับของดี ' + c.g + ' จาก ' + it.q + ' ' + unit(it); }
   function oddName(t){ return { short: 'ขาด', dmg: 'เสีย', self: 'ใช้เอง', over: 'เกิน' }[t]; }
   function editSteps(it, e){
-    return (st.box.multi ? stepper('n', 'ของดี', e.row.n) + stepper('d', 'เสีย', e.row.d) : stepper('n', oddName(e.row.t), e.row.n)) + '<div class="muted editTxt">' + editText(it) + '</div>';
+    return (st.box.multi ? stepper('n', 'ของดี', e.row.n) + stepper('d', 'เสีย', e.row.d) + stepper('s', '🎁 ใช้เอง', e.row.s || 0) : stepper('n', oddName(e.row.t), e.row.n)) + '<div class="muted editTxt">' + editText(it) + '</div>';
   }
   function actions(it){
     var multi = Boolean(st.box.multi), e = st.edit && st.edit.h === it.h ? st.edit : null, r = L.rowOf(draftOf(st.box).rows, it);
@@ -434,7 +434,7 @@
         var html = st.open === it.h ? itemCard(it) : miniRow(it, r);
         if(r.t !== 'ok'){
           doneOdd += html;
-          if(box.multi){ if(L.toCount(r, it.q).i > 0) cs.dmg++; }
+          if(box.multi){ var mc = L.toCount(r, it.q); if(mc.i > 0) cs[mc.d === 2 ? 'self' : 'dmg']++; }
           else if(cs.hasOwnProperty(r.t)) cs[r.t]++;
         } else {
           doneOk += html;
@@ -479,14 +479,18 @@
     else if(a === 'none') setRow(it, { t: 'found', n: 0, d: 0 }, 'ไม่มีในกล่องนี้');
     else if(a === 'clear') setRow(it, null, 'ยกเลิกเช็ก');
     else if(a === 'cancel'){ st.edit = null; st.open = ''; renderItems(); }
-    else if(a === 'save'){ var r = L.clampRow(st.edit.row, it.q), full = L.toCount(r, it.q); if(st.box.multi && full.g === it.q && !full.i) r = { t: 'ok' }; setRow(it, r, r.t === 'ok' ? '✓ ครบ' : (oddName(r.t) ? oddName(r.t) + ' ' + r.n : 'กล่องนี้ ' + r.n + (r.d ? ' เสีย ' + r.d : ''))); }
+    else if(a === 'save'){ var r = L.clampRow(st.edit.row, it.q), full = L.toCount(r, it.q); if(st.box.multi && full.g === it.q && !full.i) r = { t: 'ok' }; setRow(it, r, r.t === 'ok' ? '✓ ครบ' : (oddName(r.t) ? oddName(r.t) + ' ' + r.n : 'กล่องนี้ ' + r.n + (r.s ? ' ใช้เอง ' + r.s : (r.d ? ' เสีย ' + r.d : '')))); }
     else {
       var old = L.rowOf(draftOf(st.box).rows, it);
-      st.edit = { h: it.h, row: old && old.t === a ? { t: a, n: old.n, d: old.d } : { t: a, n: 1, d: 0 } };
+      st.edit = { h: it.h, row: old && old.t === a ? { t: a, n: old.n, d: old.d, s: old.s } : { t: a, n: 1, d: 0 } };
       renderItems();
     }
   }
-  function editNum(k, v, it){ st.edit.row[k] = v; st.edit.row = Object.assign(L.clampRow(st.edit.row, it.q)); document.querySelectorAll('.editTxt').forEach(function(x){ x.textContent = editText(it); }); }
+  // นับไว้ตอนบิลมีกล่องเดียว แล้วกลายเป็นหลายกล่อง: เปิดแก้ต้องได้ของดี/เสีย/ใช้เองเท่าเดิม
+  function multiRow_(r, it){ if(!st.box.multi || r.t === 'found') return null; var c = L.toCount(r, it.q); return L.fromCount(c.g, c.i, c.d, -1, true); }
+  // บิลหลายกล่องใส่ได้ทีละอย่าง: เสีย หรือ ใช้เอง ใส่ช่องหนึ่งแล้วอีกช่องกลับเป็น 0
+  function editNum(k, v, it){ var was = st.edit.row; was[k] = v; if(st.box.multi && Number(v) > 0){ if(k === 'd') was.s = 0; if(k === 's') was.d = 0; } st.edit.row = Object.assign(L.clampRow(st.edit.row, it.q)); document.querySelectorAll('.editTxt').forEach(function(x){ x.textContent = editText(it); });
+    document.querySelectorAll('[data-num]').forEach(function(x){ if(x.dataset.num !== k) x.value = st.edit.row[x.dataset.num] || 0; }); }
   function undoRow(){ var d = draftOf(st.box), b = st.back; if(b.prev) d.rows[b.h] = b.prev; else delete d.rows[b.h]; st.back = null; st.edit = null; st.open = ''; touch(); renderItems(); return b.h; }
 
   // ===== รูปเต็มจอ =====
@@ -533,7 +537,7 @@
     else if(a === 'skip') viewNext();
     else if(a === 'ok' || a === 'none' || a === 'save'){ act(it, a); viewNext(); }
     else if(a === 'cancel'){ st.edit = null; renderView(); }
-    else if(a === 'odd'){ var r = L.rowOf(draftOf(st.box).rows, it); st.edit = { h: it.h, row: r && r.t !== 'ok' ? { t: r.t, n: r.n, d: r.d } : { t: st.box.multi ? 'found' : 'short', n: 1, d: 0 } }; renderView(); }
+    else if(a === 'odd'){ var r = L.rowOf(draftOf(st.box).rows, it); st.edit = { h: it.h, row: r && r.t !== 'ok' ? multiRow_(r, it) || { t: r.t, n: r.n, d: r.d, s: r.s } : { t: st.box.multi ? 'found' : 'short', n: 1, d: 0 } }; renderView(); }
     else if(oddName(a) && st.edit){ st.edit.row = L.clampRow({ t: a, n: st.edit.row.n, d: 0 }, it.q); renderView(); }
   }
 
@@ -657,7 +661,7 @@
   $('note').oninput = function(){ draftOf(st.box).note = $('note').value.slice(0, 200); touch(); renderBar(); };
   function stepBy(b, box, it){
     var p = b.dataset.step.split(','); editNum(p[0], (Number(st.edit.row[p[0]]) || 0) + Number(p[1]), it);
-    box.querySelector('[data-num="' + p[0] + '"]').value = st.edit.row[p[0]];
+    box.querySelector('[data-num="' + p[0] + '"]').value = st.edit.row[p[0]] || 0;
   }
   $('items').onclick = function(ev){
     var b = ev.target.closest('button'); if(!b || st.sending || tapGuard()) return;
@@ -669,7 +673,7 @@
   };
   ['items', 'viewer'].forEach(function(id){
     $(id).addEventListener('input', function(ev){ var k = ev.target.dataset.num; if(k && st.edit) editNum(k, ev.target.value, item(st.edit.h)); });
-    $(id).addEventListener('change', function(ev){ var k = ev.target.dataset.num; if(k && st.edit) ev.target.value = st.edit.row[k]; });
+    $(id).addEventListener('change', function(ev){ var k = ev.target.dataset.num; if(k && st.edit) ev.target.value = st.edit.row[k] || 0; });
   });
   $('bar').onclick = function(ev){
     var b = ev.target.closest('button'), a = b && b.dataset.bar; if(!a || st.sending || tapGuard()) return;
